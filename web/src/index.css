@@ -864,6 +864,21 @@ button.stock-row:focus-visible {
     padding-top: var(--space-4);
   }
 
+  /* Three nav links do not fit beside the wordmark on a 320px phone, so they take their own row. */
+  .app-header-inner {
+    flex-wrap: wrap;
+  }
+
+  .app-nav {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .app-nav-link {
+    flex: 1;
+    justify-content: center;
+  }
+
   .stock-page {
     padding-bottom: calc(var(--bottom-bar-height) + var(--safe-bottom));
   }
