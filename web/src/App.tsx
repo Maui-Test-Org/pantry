@@ -2,13 +2,16 @@ import { Route, Routes } from 'react-router';
 import { NotFoundPage } from './NotFoundPage';
 import { StatusPage } from './StatusPage';
 import { StockPage } from './StockPage';
+import { AppShell } from './ui/AppShell';
 
 export function App() {
   return (
     <Routes>
-      <Route path="/" element={<StockPage />} />
-      <Route path="/status" element={<StatusPage />} />
-      <Route path="*" element={<NotFoundPage />} />
+      <Route element={<AppShell />}>
+        <Route path="/" element={<StockPage />} />
+        <Route path="/status" element={<StatusPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
     </Routes>
   );
 }

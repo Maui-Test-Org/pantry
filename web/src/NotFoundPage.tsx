@@ -1,13 +1,15 @@
 import { Link } from 'react-router';
+import { buttonClass } from './ui/Button';
+import { PageHeader } from './ui/PageHeader';
 
 export function NotFoundPage() {
   return (
-    <main>
-      <h1>Page not found</h1>
+    <div className="empty-state">
+      <PageHeader title="Page not found" />
       <p>There is nothing at this address.</p>
-      <p>
-        <Link to="/">Back to the stock list</Link>
-      </p>
-    </main>
+      <Link to="/" className={buttonClass({ variant: 'primary', size: 'lg' })}>
+        Back to the stock list
+      </Link>
+    </div>
   );
 }

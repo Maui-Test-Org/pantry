@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Button } from './ui/Button';
+import { PageHeader } from './ui/PageHeader';
 
 type Status = 'up' | 'down' | 'unknown';
 
@@ -46,21 +47,22 @@ export function StatusPage() {
   }, [check]);
 
   return (
-    <main>
-      <h1>Pantry</h1>
-      <p>Pantry is running.</p>
-      <ul className="statuses" aria-live="polite">
+    <>
+      <PageHeader
+        title="Status"
+        subtitle="Pantry is running."
+        actions={
+          <Button onClick={check} disabled={checking}>
+            {checking ? 'Checking…' : 'Check again'}
+          </Button>
+        }
+      />
+      <ul className="card statuses" aria-live="polite">
         <StatusRow label="Web app" status="up" />
         <StatusRow label="API" status={health?.api} />
         <StatusRow label="Database" status={health?.database} />
       </ul>
-      <button type="button" onClick={check} disabled={checking}>
-        {checking ? 'Checking…' : 'Check again'}
-      </button>
-      <p>
-        <Link to="/">Back to the stock list</Link>
-      </p>
-    </main>
+    </>
   );
 }
 
@@ -75,7 +77,7 @@ function StatusRow({ label, status }: { label: string; status?: Status }) {
   return (
     <li>
       <span>{label}</span>
-      <span className={`status status-${status ?? 'checking'}`}>{text}</span>
+      <span className={`badge status-${status ?? 'checking'}`}>{text}</span>
     </li>
   );
 }

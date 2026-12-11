@@ -41,18 +41,13 @@ describe('status page', () => {
 
     render(<StatusPageAt />);
 
-    expect(screen.getByRole('heading', { name: 'Pantry' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Status' })).toBeTruthy();
     expect(screen.getByText('Pantry is running.')).toBeTruthy();
     await waitFor(() => expect(statusOf('Database')).toBe('Up'));
     expect(statusOf('Web app')).toBe('Up');
     expect(statusOf('API')).toBe('Up');
     // A relative URL keeps the request on the web app's origin, where the proxy forwards it.
     expect(fetchMock).toHaveBeenCalledWith('/api/health');
-    expect(
-      screen
-        .getByRole('link', { name: 'Back to the stock list' })
-        .getAttribute('href'),
-    ).toBe('/');
   });
 
   it('shows the database down when the API reports it down', async () => {
