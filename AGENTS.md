@@ -29,9 +29,10 @@ api/vitest.config.ts      API test config: the global setup, and test files one 
 api/tsconfig.json         Type checking (tests included); tsconfig.build.json builds to dist/ without tests
 web/index.html            The HTML page Vite serves
 web/src/main.tsx          Mounts the React app inside the BrowserRouter
-web/src/App.tsx           The routes: / is the stock list, /status the status page
+web/src/App.tsx           The routes: / is the stock list, /status the status page, any other the not found page
 web/src/StockPage.tsx     The stock list: the table, the add form, and each row's Used / New total
 web/src/StatusPage.tsx    The status page at /status
+web/src/NotFoundPage.tsx  "Page not found", with a link back to the stock list
 web/src/*.test.tsx        Tests next to each component, with fetch mocked
 web/src/index.css         All the styling
 web/vite.config.ts        Vite: dev server, the /api proxy, and the Vitest setup

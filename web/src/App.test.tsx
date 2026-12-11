@@ -48,4 +48,23 @@ describe('pages', () => {
 
     expect(screen.getByText('Pantry is running.')).toBeTruthy();
   });
+
+  it('shows a not found page with a link back for an unknown address', async () => {
+    mockApi();
+    render(
+      <MemoryRouter initialEntries={['/nope']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole('heading', { name: 'Page not found' }),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('link', { name: 'Back to the stock list' }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Stock list' }),
+    ).toBeTruthy();
+  });
 });
