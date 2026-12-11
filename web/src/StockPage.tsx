@@ -96,13 +96,20 @@ export function StockPage() {
       </nav>
       <h1>Stock list</h1>
       <AddItemForm onAdded={load} />
-      {loadError ? (
+      {loadError && items !== null && (
         <p className="error" role="alert">
-          Could not load the stock list. Check the{' '}
-          <Link to="/status">status page</Link>.
+          Could not refresh the stock list. Reload the page to try again.
         </p>
-      ) : items === null ? (
-        <p>Loading stock…</p>
+      )}
+      {items === null ? (
+        loadError ? (
+          <p className="error" role="alert">
+            Could not load the stock list. Check the{' '}
+            <Link to="/status">status page</Link>.
+          </p>
+        ) : (
+          <p>Loading stock…</p>
+        )
       ) : items.length === 0 ? (
         <p>No items yet. Add the first one above.</p>
       ) : (

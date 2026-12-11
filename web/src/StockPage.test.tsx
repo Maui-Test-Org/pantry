@@ -133,6 +133,50 @@ describe('stock page', () => {
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('');
   });
 
+  it('keeps the list on screen when a reload after adding fails', async () => {
+    const rice: StockItem = { id: 3, name: 'Rice', quantity: 2.5, unit: 'kg' };
+    const egg: StockItem = {
+      id: 4,
+      name: 'Eggs',
+      quantity: 30,
+      unit: 'pieces',
+    };
+    mockApi({
+      'GET /api/stock': [[[flour]], [{}, 502], [[flour, rice, egg]]],
+      'POST /api/stock': [
+        [rice, 201],
+        [egg, 201],
+      ],
+    });
+    renderPage();
+    await screen.findByRole('rowheader', { name: 'Flour' });
+    const add = (name: string, amount: string, unit: string) => {
+      fireEvent.change(screen.getByLabelText('Name'), {
+        target: { value: name },
+      });
+      fireEvent.change(screen.getByLabelText('Amount'), {
+        target: { value: amount },
+      });
+      fireEvent.change(screen.getByLabelText('Unit'), {
+        target: { value: unit },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    };
+
+    add('Rice', '2.5', 'kg');
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /Could not refresh the stock list/,
+    );
+    expect(screen.getByRole('rowheader', { name: 'Flour' })).toBeTruthy();
+    expect(screen.queryByText(/Could not load the stock list/)).toBeNull();
+
+    add('Eggs', '30', 'pieces');
+
+    await screen.findByRole('rowheader', { name: 'Eggs' });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('suggests common units', async () => {
     mockApi({ 'GET /api/stock': [[[]]] });
 
