@@ -47,6 +47,7 @@ h1 {
   background: #ffebe9;
 }
 
+.status-unknown,
 .status-checking {
   color: #59636e;
   background: #eaeef2;

@@ -62,6 +62,27 @@ describe('status page', () => {
     expect(statusOf('Web app')).toBe('Up');
   });
 
+  it('shows the API down and the database unknown when the proxy cannot reach the API', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 502 })),
+    );
+
+    render(<App />);
+
+    await waitFor(() => expect(statusOf('API')).toBe('Down'));
+    expect(statusOf('Database')).toBe('Unknown');
+  });
+
+  it('shows the database unknown when the API answers without a health report', async () => {
+    mockHealth({ statusCode: 500, error: 'Internal Server Error' }, 500);
+
+    render(<App />);
+
+    await waitFor(() => expect(statusOf('API')).toBe('Down'));
+    expect(statusOf('Database')).toBe('Unknown');
+  });
+
   it('checks again when the button is pressed', async () => {
     const fetchMock = mockHealth({ api: 'up', database: 'down' }, 503);
     render(<App />);

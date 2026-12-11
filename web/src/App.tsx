@@ -8,19 +8,20 @@ interface Health {
 }
 
 async function fetchHealth(): Promise<Health> {
+  let body: Partial<Health>;
   try {
     const response = await fetch('/api/health');
     // The API answers 503 with a JSON body when only the database is down,
     // so the body is read whatever the status code.
-    const body = (await response.json()) as Partial<Health>;
-    return {
-      api: body.api === 'up' ? 'up' : 'down',
-      database: body.database === 'up' ? 'up' : 'down',
-    };
+    body = (await response.json()) as Partial<Health>;
   } catch {
+    body = {};
+  }
+  if (body.api !== 'up') {
     // Without the API nothing checked the database, so its state is not known.
     return { api: 'down', database: 'unknown' };
   }
+  return { api: 'up', database: body.database === 'up' ? 'up' : 'down' };
 }
 
 export function App() {
