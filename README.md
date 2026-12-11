@@ -4,8 +4,41 @@ Pantry keeps track of what is in each kitchen's stock room, so the restaurant gr
 place to check stock instead of a shared spreadsheet.
 
 It is a web app that staff open in a browser, with a small API behind it that keeps the stock in
-a PostgreSQL database. Right now it has one page, a status page that shows whether the web app,
-the API and the database are up. Stock features come in later tickets.
+a PostgreSQL database. It has two pages:
+
+- **The stock list** (the page Pantry opens on): every item in the stock room, with how much is
+  left and its unit, sorted by name.
+- **The status page** (<http://localhost:5173/status>, or **Status** at the top right of every
+  page): shows whether the web app, the API and the database are up.
+
+**Stock** and **Status** at the top of every page switch between them. Pantry is made for phones
+as much as for laptops.
+
+## Use the stock list
+
+Each item is one row: its name on the left, how much is left and its unit on the right. An item
+with none left is marked **Out of stock**.
+
+- **Add an item**: press **Add item** (at the bottom of the screen on a phone, at the top right on
+  a laptop). Fill in **Name**, **Amount** and **Unit** and press **Add**. The amount can have
+  decimals, like `2.5`. For the unit, type your own or pick a suggestion (kg, g, L, ml, bottles,
+  pieces, packs). Each name can be on the list only once: `Flour` and `flour` count as the same
+  item; if it is already there, Pantry says so and keeps what you typed.
+- **When you use some**: tap the item. With **Used** selected, tap a quick amount (**1**, **2**,
+  **5** or **All**) or type how much you used, then press the green button, which says what will
+  happen (for example **Use 2 kg**). Pantry takes it off the amount and shows "Used 2 kg of
+  Flour" at the bottom of the screen. If you try to use more than is left, Pantry refuses and says
+  how much is left (for example "Only 2 kg left"), so the amount never goes below zero.
+- **After a delivery or a stock count**: tap the item, choose **New total**, type the new amount
+  and press **Set to ...**. An item that is out of stock opens on **New total**.
+
+Press **Cancel**, tap outside the box or press `Esc` to close it without changing anything. While
+Pantry is saving a change, the box stays open until the save finishes.
+
+Amounts can use a comma or a dot (`0,5` or `0.5`). Pantry refuses `0` when using some, negative
+numbers and amounts with more than 3 decimal places, and says why in the box.
+
+Items cannot be renamed or deleted yet.
 
 ## Run it on your laptop
 
@@ -34,8 +67,12 @@ You only need Docker Desktop. It runs the web app, the API and the database for 
 
 5. Open <http://localhost:5173> in your browser.
 
-When everything works, the page shows **Pantry** and three rows, **Web app**, **API** and
-**Database**, each marked **Up** in green. If a row says **Down** in red, that part is not
+When everything works, the page shows **Stock list** and either your items or "No items yet"
+with an **Add your first item** button. If it says "Could not load the stock list" instead, open the
+status page: <http://localhost:5173/status>.
+
+The status page shows **Status** and three rows, **Web app**, **API** and **Database**, each
+marked **Up** in green when everything works. If a row says **Down** in red, that part is not
 working; press **Check again** after fixing it. If the API is down, the database shows
 **Unknown**, because the page checks the database through the API.
 
@@ -78,8 +115,9 @@ runs every test, and prints how many passed.
 3. Start only the database: `docker compose up -d db`
 4. Run the tests: `npm test`
 
-The API tests use the database at `postgres://pantry:pantry@localhost:5432/pantry` unless
-`DATABASE_URL` is set.
+The tests never touch your Pantry data: the API tests use a separate database called
+`pantry_test` on the same Postgres (`localhost:5432` unless `DATABASE_URL` is set), which they
+create the first time.
 
 ## For developers
 

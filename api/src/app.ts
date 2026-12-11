@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import pg from 'pg';
+import { stockRoutes } from './routes/stock.js';
 
 export interface AppOptions {
   databaseUrl: string;
@@ -35,6 +36,8 @@ export function buildApp({
       return reply.code(503).send({ api: 'up', database: 'down' });
     }
   });
+
+  app.register(stockRoutes, { pool });
 
   return app;
 }

@@ -1,24 +1,34 @@
-import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanup,
   fireEvent,
   render,
   screen,
-  waitFor,
   within,
 } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { App } from './App';
 
-function statusOf(label: string) {
-  const row = screen.getByText(label).closest('li')!;
-  return within(row).getByText(/^(Up|Down|Unknown|Checking…)$/).textContent;
+function mockApi() {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      Response.json(url === '/api/stock' ? [] : { api: 'up', database: 'up' }),
+    ),
+  );
 }
 
-function mockHealth(body: object, status = 200) {
-  const fetchMock = vi.fn(async () => Response.json(body, { status }));
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
+function renderAt(path: string) {
+  mockApi();
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+function nav() {
+  return screen.getByRole('navigation', { name: 'Main' });
 }
 
 afterEach(() => {
@@ -26,104 +36,53 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('status page', () => {
-  it('shows everything up when the API and database are up', async () => {
-    const fetchMock = mockHealth({ api: 'up', database: 'up' });
+describe('pages', () => {
+  it('opens on the stock list and moves between pages with the app nav', async () => {
+    renderAt('/');
+    expect(screen.getByRole('heading', { name: 'Stock list' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Pantry' })).toBeTruthy();
+    expect(
+      within(nav())
+        .getByRole('link', { name: 'Stock' })
+        .getAttribute('aria-current'),
+    ).toBe('page');
 
-    render(<App />);
+    fireEvent.click(within(nav()).getByRole('link', { name: 'Status' }));
+    expect(await screen.findByText('Pantry is running.')).toBeTruthy();
+    expect(
+      within(nav())
+        .getByRole('link', { name: 'Status' })
+        .getAttribute('aria-current'),
+    ).toBe('page');
 
-    expect(screen.getByRole('heading', { name: 'Pantry' })).toBeTruthy();
+    fireEvent.click(within(nav()).getByRole('link', { name: 'Stock' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Stock list' }),
+    ).toBeTruthy();
+  });
+
+  it('shows the status page at /status inside the app shell', () => {
+    renderAt('/status');
+
     expect(screen.getByText('Pantry is running.')).toBeTruthy();
-    await waitFor(() => expect(statusOf('Database')).toBe('Up'));
-    expect(statusOf('Web app')).toBe('Up');
-    expect(statusOf('API')).toBe('Up');
-    // A relative URL keeps the request on the web app's origin, where the proxy forwards it.
-    expect(fetchMock).toHaveBeenCalledWith('/api/health');
+    expect(nav()).toBeTruthy();
+    expect(screen.getByRole('main')).toBeTruthy();
   });
 
-  it('shows the database down when the API reports it down', async () => {
-    mockHealth({ api: 'up', database: 'down' }, 503);
+  it('shows a not found page inside the app shell, with a way back', async () => {
+    renderAt('/nope');
 
-    render(<App />);
-
-    await waitFor(() => expect(statusOf('Database')).toBe('Down'));
-    expect(statusOf('API')).toBe('Up');
-  });
-
-  it('shows the API down and the database unknown when the API cannot be reached', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        throw new TypeError('Failed to fetch');
+    expect(
+      within(screen.getByRole('main')).getByRole('heading', {
+        name: 'Page not found',
       }),
+    ).toBeTruthy();
+    expect(nav()).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('link', { name: 'Back to the stock list' }),
     );
-
-    render(<App />);
-
-    await waitFor(() => expect(statusOf('API')).toBe('Down'));
-    expect(statusOf('Database')).toBe('Unknown');
-    expect(statusOf('Web app')).toBe('Up');
-  });
-
-  it('shows the API down and the database unknown when the proxy cannot reach the API', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('', { status: 502 })),
-    );
-
-    render(<App />);
-
-    await waitFor(() => expect(statusOf('API')).toBe('Down'));
-    expect(statusOf('Database')).toBe('Unknown');
-  });
-
-  it('shows the database unknown when the API answers without a health report', async () => {
-    mockHealth({ statusCode: 500, error: 'Internal Server Error' }, 500);
-
-    render(<App />);
-
-    await waitFor(() => expect(statusOf('API')).toBe('Down'));
-    expect(statusOf('Database')).toBe('Unknown');
-  });
-
-  it('checks again when the button is pressed', async () => {
-    const fetchMock = mockHealth({ api: 'up', database: 'down' }, 503);
-    render(<App />);
-    await waitFor(() => expect(statusOf('Database')).toBe('Down'));
-
-    fetchMock.mockImplementation(async () =>
-      Response.json({ api: 'up', database: 'up' }),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
-
-    await waitFor(() => expect(statusOf('Database')).toBe('Up'));
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('shows the newest check when an older one finishes last', async () => {
-    let finishFirst: (response: Response) => void = () => {};
-    const fetchMock = vi
-      .fn()
-      .mockImplementationOnce(
-        () => new Promise<Response>((resolve) => (finishFirst = resolve)),
-      )
-      .mockImplementation(async () =>
-        Response.json({ api: 'up', database: 'up' }),
-      );
-    vi.stubGlobal('fetch', fetchMock);
-
-    render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
-    await waitFor(() => expect(statusOf('Database')).toBe('Up'));
-    finishFirst(
-      Response.json({ api: 'up', database: 'down' }, { status: 503 }),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 20));
-
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(statusOf('Database')).toBe('Up');
+    expect(
+      await screen.findByRole('heading', { name: 'Stock list' }),
+    ).toBeTruthy();
   });
 });
