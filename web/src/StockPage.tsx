@@ -37,7 +37,14 @@ async function send(
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.message ?? 'Something went wrong. Please try again.');
+    // Only a 4xx carries the API's own message for people; anything else may be a raw
+    // server error, such as a database address.
+    const clientError = response.status >= 400 && response.status < 500;
+    throw new Error(
+      clientError && typeof data?.message === 'string' && data.message
+        ? data.message
+        : 'Something went wrong. Try again, or check the status page.',
+    );
   }
   return data as StockItem;
 }

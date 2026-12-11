@@ -336,6 +336,30 @@ describe('stock page', () => {
     expect(within(rowOf('Flour')).queryByRole('alert')).toBeNull();
   });
 
+  it('shows a plain message, not the raw server error, when the API fails', async () => {
+    mockApi({
+      'GET /api/stock': [[[flour]]],
+      'POST /api/stock/1/use': [
+        [{ message: 'connect ECONNREFUSED 10.0.0.1:5432' }, 500],
+      ],
+    });
+    renderPage();
+    await screen.findByRole('rowheader', { name: 'Flour' });
+
+    fireEvent.change(screen.getByLabelText('Used amount of Flour'), {
+      target: { value: '1' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Subtract used amount from Flour' }),
+    );
+
+    const alert = await within(rowOf('Flour')).findByRole('alert');
+    expect(alert.textContent).toBe(
+      'Something went wrong. Try again, or check the status page.',
+    );
+    expect(screen.queryByText(/ECONNREFUSED/)).toBeNull();
+  });
+
   it('sets a new total after a restock', async () => {
     const fetchMock = mockApi({
       'GET /api/stock': [[[flour]]],
