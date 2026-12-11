@@ -12,7 +12,7 @@ export function buildApp({
 }: AppOptions): FastifyInstance {
   const app = Fastify({ logger });
 
-  // Short timeouts so the status page reports "down" in about two seconds
+  // Short timeouts so the status page reports "down" within a few seconds
   // instead of hanging while Postgres is unreachable.
   const pool = new pg.Pool({
     connectionString: databaseUrl,

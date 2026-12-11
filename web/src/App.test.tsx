@@ -28,7 +28,7 @@ afterEach(() => {
 
 describe('status page', () => {
   it('shows everything up when the API and database are up', async () => {
-    mockHealth({ api: 'up', database: 'up' });
+    const fetchMock = mockHealth({ api: 'up', database: 'up' });
 
     render(<App />);
 
@@ -37,6 +37,8 @@ describe('status page', () => {
     await waitFor(() => expect(statusOf('Database')).toBe('Up'));
     expect(statusOf('Web app')).toBe('Up');
     expect(statusOf('API')).toBe('Up');
+    // A relative URL keeps the request on the web app's origin, where the proxy forwards it.
+    expect(fetchMock).toHaveBeenCalledWith('/api/health');
   });
 
   it('shows the database down when the API reports it down', async () => {

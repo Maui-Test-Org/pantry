@@ -16,7 +16,7 @@ do not write code day to day, so keep [README.md](README.md) followable by them.
 ## Layout
 
 ```
-.github/workflows/ci.yml  CI: tests, typecheck, format and build, then the whole stack in Compose
+.github/workflows/ci.yml  CI: two jobs side by side, checks and tests, and the whole stack in Compose
 api/src/app.ts            buildApp(): the Fastify app, its database pool and its routes
 api/src/app.test.ts       API tests, run against a real Postgres through app.inject
 api/src/server.ts         Starts the API: reads env, listens, closes the pool on SIGTERM/SIGINT

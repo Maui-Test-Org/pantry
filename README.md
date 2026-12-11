@@ -72,7 +72,7 @@ runs every test, and prints how many passed.
 
 ### The Node way
 
-1. Install Node.js 22, version 22.22.2 or newer (the major version is in `.nvmrc`; with nvm,
+1. Install Node.js 22, version 22.22.2 or a later 22.x (Node 23 and 24 are not supported) (the major version is in `.nvmrc`; with nvm,
    run `nvm install` then `nvm use`).
 2. Install the dependencies: `npm ci`
 3. Start only the database: `docker compose up -d db`
