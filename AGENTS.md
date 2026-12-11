@@ -22,7 +22,8 @@ api/src/app.ts            buildApp(): the Fastify app, its database pool, /api/h
 api/src/app.test.ts       Health check tests, run against a real Postgres through app.inject
 api/src/routes/stock.ts   The stock routes (/api/stock) as a Fastify plugin, and stock.test.ts beside it
 api/src/migrate.ts        migrate(): applies the migrations not yet applied; migrate.test.ts beside it
-api/src/server.ts         Starts the API: reads env, migrates, listens, closes the pool on SIGTERM/SIGINT
+api/src/server.ts         Starts the API: reads env, listens, migrates, closes the pool on SIGTERM/SIGINT;
+                          server.test.ts runs it against a database that starts late
 api/src/test-database.ts  Vitest global setup: creates and migrates the pantry_test database
 api/vitest.config.ts      API test config: the global setup, and test files one at a time
 api/tsconfig.json         Type checking (tests included); tsconfig.build.json builds to dist/ without tests
@@ -105,8 +106,11 @@ answers any other path, such as `/status`, with `index.html`, so a page reloads 
 ## The database
 
 Schema changes are plain SQL files in `api/migrations/`, applied by `migrate()` in
-`api/src/migrate.ts`. The API runs it every time it starts, before it listens, so
+`api/src/migrate.ts`. The API runs it every time it starts, just after it starts listening, so
 `docker compose up --build`, `npm run dev` and `npm start` all bring the database up to date.
+When Postgres cannot be reached, the API keeps answering (`/api/health` reports the database
+down) and tries the migrations again every 3 seconds, logging each failure, until they succeed;
+until then the stock routes answer with errors.
 It records each applied file's name in the `schema_migrations` table, applies the others in
 file name order, each in its own transaction, and holds a Postgres advisory lock while it works,
 so two API processes starting together cannot both apply a file.
@@ -127,7 +131,8 @@ The tests use their own database, `pantry_test`, on the same Postgres server as 
 creates it when missing and migrates it before the tests start, so `npm test`, CI and
 `docker compose run --build --rm api npm test` never touch the `pantry` database. The Postgres
 user needs permission to create databases, which the `pantry` user in Compose and CI has.
-`migrate.test.ts` also creates and drops a `pantry_test_migrate` database.
+`migrate.test.ts` also creates and drops a `pantry_test_migrate` database, and `server.test.ts` a
+`pantry_test_server` database.
 
 ## Rules
 

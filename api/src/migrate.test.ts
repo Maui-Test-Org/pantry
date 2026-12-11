@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { once } from 'node:events';
+import { createServer, type AddressInfo, type Socket } from 'node:net';
 import pg from 'pg';
 import { migrate } from './migrate.js';
 
@@ -48,4 +50,20 @@ describe('migrate', () => {
       await client.end();
     }
   });
+
+  it('gives up after a few seconds when the server accepts but never answers', async () => {
+    const sockets = new Set<Socket>();
+    const silent = createServer((socket) => sockets.add(socket));
+    silent.listen(0, '127.0.0.1');
+    await once(silent, 'listening');
+    const { port } = silent.address() as AddressInfo;
+    try {
+      await expect(
+        migrate(`postgres://pantry:pantry@127.0.0.1:${port}/pantry`),
+      ).rejects.toThrow(/timeout/);
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      silent.close();
+    }
+  }, 10_000);
 });

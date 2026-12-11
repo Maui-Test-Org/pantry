@@ -10,7 +10,10 @@ const MIGRATION_LOCK = 7_340_001;
 // Applies every api/migrations/*.sql file not yet recorded in schema_migrations, in file name
 // order, each in its own transaction. Returns the names of the files it applied.
 export async function migrate(databaseUrl: string): Promise<string[]> {
-  const client = new pg.Client({ connectionString: databaseUrl });
+  const client = new pg.Client({
+    connectionString: databaseUrl,
+    connectionTimeoutMillis: 2000,
+  });
   await client.connect();
   try {
     // Two API containers starting at once would otherwise both apply the same file.
