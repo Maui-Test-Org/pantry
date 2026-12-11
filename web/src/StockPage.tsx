@@ -254,7 +254,10 @@ function StockRow({
               aria-label={`Used amount of ${item.name}`}
               placeholder="Used"
               value={used}
-              onChange={(event) => setUsed(event.target.value)}
+              onChange={(event) => {
+                setUsed(event.target.value);
+                setError('');
+              }}
               required
               min={STEP}
               max={MAX_AMOUNT}
@@ -285,7 +288,10 @@ function StockRow({
               aria-label={`New total of ${item.name}`}
               placeholder="New total"
               value={total}
-              onChange={(event) => setTotal(event.target.value)}
+              onChange={(event) => {
+                setTotal(event.target.value);
+                setError('');
+              }}
               required
               min={0}
               max={MAX_AMOUNT}

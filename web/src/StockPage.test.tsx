@@ -278,6 +278,64 @@ describe('stock page', () => {
     expect(amountOf('Flour')).toBe('2');
   });
 
+  it("clears a row's error when that row is edited again", async () => {
+    mockApi({
+      'GET /api/stock': [[[flour, oil]]],
+      'POST /api/stock/1/use': [[{ message: 'Only 2 kg left' }, 409]],
+      'POST /api/stock/2/use': [[{ message: 'Only 3 bottles left' }, 409]],
+    });
+    renderPage();
+    await screen.findByRole('rowheader', { name: 'Flour' });
+
+    for (const name of ['Flour', 'Olive oil']) {
+      fireEvent.change(screen.getByLabelText(`Used amount of ${name}`), {
+        target: { value: '9' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: `Subtract used amount from ${name}`,
+        }),
+      );
+      await within(rowOf(name)).findByRole('alert');
+    }
+
+    fireEvent.change(screen.getByLabelText('New total of Flour'), {
+      target: { value: '5' },
+    });
+
+    expect(within(rowOf('Flour')).queryByRole('alert')).toBeNull();
+    expect(within(rowOf('Olive oil')).getByRole('alert').textContent).toBe(
+      'Only 3 bottles left',
+    );
+  });
+
+  it("clears a row's error when its next change succeeds", async () => {
+    mockApi({
+      'GET /api/stock': [[[flour]]],
+      'POST /api/stock/1/use': [
+        [{ message: 'Only 2 kg left' }, 409],
+        [{ ...flour, quantity: 1 }],
+      ],
+    });
+    renderPage();
+    await screen.findByRole('rowheader', { name: 'Flour' });
+    const subtract = () =>
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Subtract used amount from Flour' }),
+      );
+
+    fireEvent.change(screen.getByLabelText('Used amount of Flour'), {
+      target: { value: '3' },
+    });
+    subtract();
+    await within(rowOf('Flour')).findByRole('alert');
+
+    subtract();
+
+    await waitFor(() => expect(amountOf('Flour')).toBe('1'));
+    expect(within(rowOf('Flour')).queryByRole('alert')).toBeNull();
+  });
+
   it('sets a new total after a restock', async () => {
     const fetchMock = mockApi({
       'GET /api/stock': [[[flour]]],
