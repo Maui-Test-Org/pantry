@@ -142,25 +142,41 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
       if (!hasAtMostThreeDecimals(amount)) {
         return sendError(reply, 400, TOO_PRECISE);
       }
-      // One statement, so two people using the same item at once cannot lose an update
-      // or take it below zero.
-      const { rows } = await pool.query<StockItem>(
-        `UPDATE stock_items SET quantity = quantity - $1, updated_at = now()
-         WHERE id = $2 AND quantity >= $1
-         RETURNING ${COLUMNS}`,
-        [amount, request.params.id],
-      );
-      if (rows.length > 0) return rows[0];
-
-      const current = await pool.query<StockItem>(
-        `SELECT ${COLUMNS} FROM stock_items WHERE id = $1`,
-        [request.params.id],
-      );
-      if (current.rows.length === 0) {
-        return sendError(reply, 404, 'No such item');
+      const client = await pool.connect();
+      let failed: Error | undefined;
+      try {
+        await client.query('BEGIN');
+        // The row lock holds the amount still until the transaction ends, so the refusal names
+        // the amount it checked, and two people using the same item at once cannot lose an
+        // update or take it below zero.
+        const current = await client.query<StockItem>(
+          `SELECT ${COLUMNS} FROM stock_items WHERE id = $1 FOR UPDATE`,
+          [request.params.id],
+        );
+        if (current.rows.length === 0) {
+          await client.query('ROLLBACK');
+          return sendError(reply, 404, 'No such item');
+        }
+        const { rows } = await client.query<StockItem>(
+          `UPDATE stock_items SET quantity = quantity - $1, updated_at = now()
+           WHERE id = $2 AND quantity >= $1
+           RETURNING ${COLUMNS}`,
+          [amount, request.params.id],
+        );
+        if (rows.length === 0) {
+          await client.query('ROLLBACK');
+          const { quantity: left, unit } = current.rows[0];
+          return sendError(reply, 409, `Only ${left} ${unit} left`);
+        }
+        await client.query('COMMIT');
+        return rows[0];
+      } catch (err) {
+        failed = err as Error;
+        throw err;
+      } finally {
+        // Given an error, the pool closes the connection, which also ends a transaction left open.
+        client.release(failed);
       }
-      const { quantity: left, unit } = current.rows[0];
-      return sendError(reply, 409, `Only ${left} ${unit} left`);
     },
   );
 };

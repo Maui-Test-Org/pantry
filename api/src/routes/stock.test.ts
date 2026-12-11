@@ -7,6 +7,7 @@ import {
   expect,
   inject,
   it,
+  vi,
 } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import pg from 'pg';
@@ -215,6 +216,69 @@ describe('POST /api/stock/:id/use', () => {
     expect(response.statusCode).toBe(409);
     expect(response.json().message).toBe('Only 2 kg left');
     expect(await quantityInDatabase(1)).toBe('2.000');
+  });
+
+  it('names the amount it checked, even when a restock comes right after the check', async () => {
+    await addItem({ name: 'Flour', quantity: 2, unit: 'kg' });
+    const restocker = new pg.Client({ connectionString: databaseUrl });
+    await restocker.connect();
+    // NOWAIT: a restock blocked by the request's row lock fails at once instead of waiting.
+    const restock = async () => {
+      await restocker.query('BEGIN');
+      try {
+        await restocker.query(
+          'SELECT 1 FROM stock_items WHERE id = 1 FOR UPDATE NOWAIT',
+        );
+        await restocker.query(
+          'UPDATE stock_items SET quantity = 10 WHERE id = 1',
+        );
+        await restocker.query('COMMIT');
+      } catch {
+        await restocker.query('ROLLBACK');
+      }
+    };
+    // Restocks once, as soon as the request's first query on stock_items has answered.
+    let restocked = false;
+    // pg's Pool.query passes a callback; a client from pool.connect() is awaited.
+    const query = pg.Client.prototype.query as (...args: unknown[]) => unknown;
+    const spy = vi
+      .spyOn(pg.Client.prototype, 'query')
+      .mockImplementation(function (this: pg.Client, ...args: unknown[]) {
+        const sql = String((args[0] as { text?: string })?.text ?? args[0]);
+        const callback = args.at(-1);
+        if (restocked || !sql.includes('stock_items')) {
+          return query.apply(this, args) as never;
+        }
+        restocked = true;
+        if (typeof callback === 'function') {
+          return query.apply(this, [
+            ...args.slice(0, -1),
+            (err: unknown, result: unknown) =>
+              void restock().then(() => callback(err, result)),
+          ]) as never;
+        }
+        return (query.apply(this, args) as Promise<unknown>).then(
+          async (result) => {
+            await restock();
+            return result;
+          },
+        ) as never;
+      });
+
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/stock/1/use',
+        body: { amount: 3 },
+      });
+
+      expect(restocked).toBe(true);
+      expect(response.statusCode).toBe(409);
+      expect(response.json().message).toBe('Only 2 kg left');
+    } finally {
+      spy.mockRestore();
+      await restocker.end();
+    }
   });
 
   it('loses no update when several people use the same item at once', async () => {
