@@ -37,17 +37,6 @@ async function onServer(sql: string) {
   }
 }
 
-async function freePort() {
-  const server = createServer();
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const { port } = server.address() as AddressInfo;
-  server.close();
-  await once(server, 'close');
-  return port;
-}
-
-// Where nothing listens until startDatabase() forwards it to the test Postgres.
 function databaseUrlAt(port: number) {
   const url = new URL(serverUrl);
   url.hostname = '127.0.0.1';
@@ -56,9 +45,16 @@ function databaseUrlAt(port: number) {
   return url.href;
 }
 
-async function startDatabase(port: number) {
+// Holds its port from the start, so nothing else can take it, and drops every
+// connection until forward() is called: until then the database looks down.
+async function databaseStandIn() {
   const sockets = new Set<Socket>();
+  let forwarding = false;
   const server = createServer((socket) => {
+    if (!forwarding) {
+      socket.destroy();
+      return;
+    }
     const upstream = connect(
       Number(serverUrl.port || 5432),
       serverUrl.hostname,
@@ -70,9 +66,15 @@ async function startDatabase(port: number) {
     }
     socket.pipe(upstream).pipe(socket);
   });
-  server.listen(port, '127.0.0.1');
+  server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   proxy = { server, sockets };
+  return {
+    port: (server.address() as AddressInfo).port,
+    forward: () => {
+      forwarding = true;
+    },
+  };
 }
 
 // Starts src/server.ts and resolves with its address once it listens.
@@ -127,20 +129,20 @@ describe('server', () => {
   });
 
   it('reports the database down while it is unreachable, then migrates once it is up', async () => {
-    const databasePort = await freePort();
-    const base = await startApi(databaseUrlAt(databasePort));
+    const database = await databaseStandIn();
+    const base = await startApi(databaseUrlAt(database.port));
 
     const health = await fetch(`${base}/api/health`);
     expect(health.status).toBe(503);
     expect(await health.json()).toEqual({ api: 'up', database: 'down' });
 
-    await startDatabase(databasePort);
+    database.forward();
     await until(async () => (await fetch(`${base}/api/stock`)).ok);
     expect(await (await fetch(`${base}/api/stock`)).json()).toEqual([]);
   }, 20_000);
 
   it('stops cleanly on SIGTERM while waiting for the database', async () => {
-    await startApi(databaseUrlAt(await freePort()));
+    await startApi(databaseUrlAt((await databaseStandIn()).port));
 
     const exited = once(api!, 'exit');
     api!.kill('SIGTERM');
