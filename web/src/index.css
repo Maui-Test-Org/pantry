@@ -110,6 +110,10 @@ td {
   border-bottom: 1px solid #d0d7de;
 }
 
+th[scope='row'] {
+  overflow-wrap: anywhere;
+}
+
 td.amount {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -117,13 +121,65 @@ td.amount {
 
 .row-actions {
   display: flex;
-  flex-wrap: wrap;
   gap: 1rem;
+  white-space: nowrap;
 }
 
 .row-actions form {
   display: flex;
   gap: 0.4rem;
+}
+
+/* Too narrow for the table: each row becomes a block, its name, amount and unit above its controls. */
+@media (max-width: 48rem) {
+  main.stock {
+    margin: 1rem auto;
+    padding: 1rem;
+  }
+
+  .stock table,
+  .stock tbody {
+    display: block;
+  }
+
+  .stock thead {
+    display: none;
+  }
+
+  .stock tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    column-gap: 0.4rem;
+    align-items: baseline;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid #d0d7de;
+  }
+
+  .stock tbody th,
+  .stock tbody td {
+    padding: 0;
+    border-bottom: none;
+  }
+
+  .stock tbody td:last-child {
+    grid-column: 1 / -1;
+    padding-top: 0.5rem;
+  }
+
+  .row-actions {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .row-actions form {
+    flex: 1 1 14rem;
+  }
+
+  .row-actions input[type='number'] {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
 }
 
 .error {
