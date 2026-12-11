@@ -58,3 +58,76 @@ button {
   padding: 0.5rem 1rem;
   cursor: pointer;
 }
+
+main.stock {
+  max-width: 56rem;
+}
+
+nav {
+  text-align: right;
+}
+
+.add-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 2rem;
+}
+
+.add-item h2 {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.add-item label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+input {
+  font: inherit;
+  padding: 0.4rem;
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+}
+
+input[type='number'] {
+  width: 7rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.6rem 0.5rem;
+  border-bottom: 1px solid #d0d7de;
+}
+
+td.amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.row-actions form {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.error {
+  flex-basis: 100%;
+  margin: 0.5rem 0 0;
+  color: #a40e26;
+}
