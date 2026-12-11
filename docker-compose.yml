@@ -1,0 +1,45 @@
+# Local development only: the pantry/pantry credentials below are not secrets.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pantry
+      POSTGRES_PASSWORD: pantry
+      POSTGRES_DB: pantry
+    ports:
+      - '5432:5432'
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'pantry', '-d', 'pantry']
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  api:
+    build: .
+    command: ['node', 'api/dist/server.js']
+    init: true
+    environment:
+      DATABASE_URL: postgres://pantry:pantry@db:5432/pantry
+      PORT: 3000
+      HOST: 0.0.0.0
+    ports:
+      - '3000:3000'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: .
+    command: ['npm', 'run', 'dev', '-w', 'web', '--', '--host', '0.0.0.0']
+    init: true
+    environment:
+      API_URL: http://api:3000
+    ports:
+      - '5173:5173'
+    depends_on:
+      - api
+
+volumes:
+  db-data:
