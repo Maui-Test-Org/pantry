@@ -8,21 +8,31 @@ a PostgreSQL database. It has two pages:
 
 - **The stock list** (the page Pantry opens on): every item in the stock room, with how much is
   left and its unit, sorted by name.
-- **The status page** (<http://localhost:5173/status>, or the **Status** link at the top right of
-  the stock list): shows whether the web app, the API and the database are up.
+- **The status page** (<http://localhost:5173/status>, or **Status** at the top right of every
+  page): shows whether the web app, the API and the database are up.
+
+**Stock** and **Status** at the top of every page switch between them. Pantry is made for phones
+as much as for laptops.
 
 ## Use the stock list
 
-- **Add an item**: fill in **Name**, **Amount** and **Unit** at the top and press **Add item**.
-  The amount can have decimals, like `2.5`. For the unit, type your own or pick a suggestion
-  (kg, g, L, ml, bottles, pieces, packs). Each name can be on the list only once: `Flour` and
-  `flour` count as the same item.
-- **When you use some**: in the item's row, type how much you used in the **Used** box and press
-  **Subtract**. Pantry takes it off the amount. If you try to use more than is left, Pantry
-  refuses and says how much is left (for example "Only 2 kg left"), so the amount never goes
-  below zero.
-- **After a delivery or a stock count**: type the new amount in the item's **New total** box and
-  press **Set total**.
+Each item is one row: its name on the left, how much is left and its unit on the right. An item
+with none left is marked **Out of stock**.
+
+- **Add an item**: press **Add item** (at the bottom of the screen on a phone, at the top right on
+  a laptop). Fill in **Name**, **Amount** and **Unit** and press **Add**. The amount can have
+  decimals, like `2.5`. For the unit, type your own or pick a suggestion (kg, g, L, ml, bottles,
+  pieces, packs). Each name can be on the list only once: `Flour` and `flour` count as the same
+  item; if it is already there, Pantry says so and keeps what you typed.
+- **When you use some**: tap the item. With **Used** selected, tap a quick amount (**1**, **2**,
+  **5** or **All**) or type how much you used, then press the green button, which says what will
+  happen (for example **Use 2 kg**). Pantry takes it off the amount and shows "Used 2 kg of
+  Flour" at the bottom of the screen. If you try to use more than is left, Pantry refuses and says
+  how much is left (for example "Only 2 kg left"), so the amount never goes below zero.
+- **After a delivery or a stock count**: tap the item, choose **New total**, type the new amount
+  and press **Set to ...**. An item that is out of stock opens on **New total**.
+
+Press **Cancel**, tap outside the box or press `Esc` to close it without changing anything.
 
 Items cannot be renamed or deleted yet.
 
@@ -53,11 +63,11 @@ You only need Docker Desktop. It runs the web app, the API and the database for 
 
 5. Open <http://localhost:5173> in your browser.
 
-When everything works, the page shows **Stock list** with the form to add an item, and either
-your items or "No items yet". If it says "Could not load the stock list" instead, open the
+When everything works, the page shows **Stock list** and either your items or "No items yet"
+with an **Add your first item** button. If it says "Could not load the stock list" instead, open the
 status page: <http://localhost:5173/status>.
 
-The status page shows **Pantry** and three rows, **Web app**, **API** and **Database**, each
+The status page shows **Status** and three rows, **Web app**, **API** and **Database**, each
 marked **Up** in green when everything works. If a row says **Down** in red, that part is not
 working; press **Check again** after fixing it. If the API is down, the database shows
 **Unknown**, because the page checks the database through the API.

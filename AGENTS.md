@@ -29,12 +29,14 @@ api/vitest.config.ts      API test config: the global setup, and test files one 
 api/tsconfig.json         Type checking (tests included); tsconfig.build.json builds to dist/ without tests
 web/index.html            The HTML page Vite serves
 web/src/main.tsx          Mounts the React app inside the BrowserRouter
-web/src/App.tsx           The routes: / is the stock list, /status the status page, any other the not found page
-web/src/StockPage.tsx     The stock list: the table, the add form, and each row's Used / New total
+web/src/App.tsx           The routes, inside the AppShell: / is the stock list, /status the status page, any other not found
+web/src/StockPage.tsx     The stock list: one row per item, the update sheet (Used / New total) and the add sheet
 web/src/StatusPage.tsx    The status page at /status
-web/src/NotFoundPage.tsx  "Page not found", with a link back to the stock list
+web/src/NotFoundPage.tsx  "Page not found", with a button back to the stock list
+web/src/ui/               The shared building blocks every page uses (see "How to add a page")
 web/src/*.test.tsx        Tests next to each component, with fetch mocked
-web/src/index.css         All the styling
+web/src/test-setup.ts     Vitest setup: stands in for <dialog>'s showModal/close, which jsdom lacks
+web/src/index.css         All the styling: the design tokens first, then each piece
 web/vite.config.ts        Vite: dev server, the /api proxy, and the Vitest setup
 docker-compose.yml        db, api and web for local use; the one-command way to run Pantry
 Dockerfile                One node:22-alpine image used by both the api and web services
@@ -94,12 +96,38 @@ in `docker-compose.yml` are local development values, not secrets.
 Pages are routed with React Router (the `react-router` package) in declarative mode:
 `<BrowserRouter>` in `main.tsx`, `<Routes>` in `App.tsx`.
 
-1. Write the page as a component in `web/src/`, for example `web/src/OrdersPage.tsx`, with its
-   styles in `web/src/index.css`. Link between pages with `<Link to="/...">` from `react-router`,
-   never a plain `<a>`, so the page does not reload.
-2. Add a `<Route path="/orders" element={<OrdersPage />} />` in `App.tsx`.
+1. Write the page as a component in `web/src/`, for example `web/src/OrdersPage.tsx`. It renders
+   only its content: `AppShell` gives every page the header ("Pantry" and the Stock / Status nav)
+   and the `<main>`. Start it with `<PageHeader title="Orders" actions={...} />`. Link between
+   pages with `<Link to="/...">` from `react-router`, never a plain `<a>`, so the page does not
+   reload.
+2. Add a `<Route path="/orders" element={<OrdersPage />} />` inside the `AppShell` route in
+   `App.tsx`, and a `<NavLink>` in `web/src/ui/AppShell.tsx` if it belongs in the nav.
 3. Add a `*.test.tsx` next to it that mocks `fetch` as `StockPage.test.tsx` does, and renders the
    page inside a `<MemoryRouter>` (a `Link` needs a router). `App.test.tsx` checks the routes.
+   A `Sheet` works in tests: `test-setup.ts` gives jsdom `showModal`, `close` and Escape.
+
+Build pages from the pieces in `web/src/ui/`, and add a piece there when a second page needs it:
+
+- `Button`: `variant` `primary` (the page's one main action), `secondary` (default), `ghost`
+  (Cancel and other quiet actions) or `danger`; `size` `md` (44px, the smallest touch target) or
+  `lg`; `block` for full width. `buttonClass({...})` gives a `Link` the same look.
+- `Field`: a labelled input with an optional `error` shown under it (as an alert, and linked to
+  the input with `aria-describedby`). Every other prop goes to the `<input>`.
+- `Sheet`: a modal on the native `<dialog>`: a bottom sheet on phones, a centred dialog from
+  40rem up. Render it to open it and stop rendering it to close it (`onClose` is called for
+  Escape and a tap outside). It is labelled by its `title`, focuses the element marked
+  `data-autofocus`, and gives focus back to what had it before.
+- `PageHeader`: the page's `<h1>`, an optional subtitle, and its actions on the right.
+- `Toast`: a short confirmation in a polite live region (`role="status"`); it hides itself.
+- `.card`, `.badge` (with `.badge-danger` or `.status-up` / `.status-down`), `.alert alert-danger`
+  and `.empty-state` are plain classes in `index.css`.
+
+Style with the design tokens at the top of `web/src/index.css` (`--color-*`, `--space-*`,
+`--radius-*`, `--shadow-*`, `--text-*`, `--focus-ring`, `--tap`), never with new hex values or
+pixel sizes, so a change there restyles every page. Their text and background pairs meet WCAG AA;
+check a new pair before adding it. Keep inputs at 16px (smaller makes phones zoom in), touch
+targets at least `--tap`, and check the page at 320px wide: nothing may scroll sideways.
 
 Call the API with relative URLs (`/api/...`); the dev server proxies them. The Vite dev server
 answers any other path, such as `/status`, with `index.html`, so a page reloads at its own URL.
