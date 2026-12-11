@@ -7,8 +7,8 @@ do not write code day to day, so keep [README.md](README.md) followable by them.
 ## Stack
 
 - TypeScript everywhere, Node 22 (`.nvmrc`), npm workspaces: `api/` and `web/`.
-- `api/`: Fastify and `pg` (node-postgres). No ORM, no migrations tool, and no tables yet.
-- `web/`: React and Vite, plain CSS.
+- `api/`: Fastify and `pg` (node-postgres). No ORM; plain SQL migrations with a small runner.
+- `web/`: React, React Router (declarative mode) and Vite, plain CSS.
 - PostgreSQL 16, run with Docker Compose.
 - Tests: Vitest in both packages; the web tests use Testing Library and jsdom.
 - Formatting: Prettier. There is no ESLint.
@@ -17,14 +17,21 @@ do not write code day to day, so keep [README.md](README.md) followable by them.
 
 ```
 .github/workflows/ci.yml  CI: two jobs side by side, checks and tests, and the whole stack in Compose
-api/src/app.ts            buildApp(): the Fastify app, its database pool and its routes
-api/src/app.test.ts       API tests, run against a real Postgres through app.inject
-api/src/server.ts         Starts the API: reads env, listens, closes the pool on SIGTERM/SIGINT
+api/migrations/           Numbered SQL migrations (001_create_stock_items.sql, ...), applied in name order
+api/src/app.ts            buildApp(): the Fastify app, its database pool, /api/health, and the route plugins
+api/src/app.test.ts       Health check tests, run against a real Postgres through app.inject
+api/src/routes/stock.ts   The stock routes (/api/stock) as a Fastify plugin, and stock.test.ts beside it
+api/src/migrate.ts        migrate(): applies the migrations not yet applied; migrate.test.ts beside it
+api/src/server.ts         Starts the API: reads env, migrates, listens, closes the pool on SIGTERM/SIGINT
+api/src/test-database.ts  Vitest global setup: creates and migrates the pantry_test database
+api/vitest.config.ts      API test config: the global setup, and test files one at a time
 api/tsconfig.json         Type checking (tests included); tsconfig.build.json builds to dist/ without tests
 web/index.html            The HTML page Vite serves
-web/src/main.tsx          Mounts the React app
-web/src/App.tsx           The status page at /
-web/src/App.test.tsx      Status page tests, with fetch mocked
+web/src/main.tsx          Mounts the React app inside the BrowserRouter
+web/src/App.tsx           The routes: / is the stock list, /status the status page
+web/src/StockPage.tsx     The stock list: the table, the add form, and each row's Used / New total
+web/src/StatusPage.tsx    The status page at /status
+web/src/*.test.tsx        Tests next to each component, with fetch mocked
 web/src/index.css         All the styling
 web/vite.config.ts        Vite: dev server, the /api proxy, and the Vitest setup
 docker-compose.yml        db, api and web for local use; the one-command way to run Pantry
@@ -68,27 +75,59 @@ in `docker-compose.yml` are local development values, not secrets.
 
 ## How to add an API route
 
-1. Add the route in `buildApp()` in `api/src/app.ts`, under `/api/`. Use the `pool` there for
+1. Add the route under `/api/` in a Fastify plugin in `api/src/routes/`, registered from
+   `buildApp()` in `api/src/app.ts` with the `pool`, like `routes/stock.ts`. Use the pool for
    queries, always with parameters (`pool.query('... where id = $1', [id])`), never by building
-   SQL strings. When `app.ts` grows, move routes into `api/src/routes/` as Fastify plugins.
-2. Add tests next to it in `api/src/*.test.ts`: build the app with `buildApp()` and call it with
-   `app.inject()`, and close it in `afterEach`. Tests use the real Postgres, which today is the
-   same `pantry` database the app uses on a laptop. The first ticket whose tests write rows must
-   give the tests a database of their own (for example `pantry_test`) and keep test files from
-   sharing rows, so a test run never touches local data.
+   SQL strings. Validate bodies and
+   params with Fastify's JSON schema. `pg` returns `numeric` as a string: cast it in SQL
+   (`quantity::float8`) or convert it before it reaches a response.
+2. Add tests next to it in `api/src/**/*.test.ts`: build the app with `buildApp()` and call it
+   with `app.inject()`, and close it in `afterEach`. Take the database URL from
+   `inject('databaseUrl')` (from `vitest`), never from `DATABASE_URL`: it points at the
+   `pantry_test` database (see "The database"). Test files run one at a time; a file that writes
+   rows clears its tables in `beforeEach` (`TRUNCATE stock_items RESTART IDENTITY`).
 
 ## How to add a page
 
-There is no router yet, as there is only one page. The first ticket that adds a second page adds
-a router (choose it in that ticket). Put components in `web/src/`, styles in `web/src/index.css`,
-and a `*.test.tsx` next to each component that mocks `fetch` as `App.test.tsx` does. Call the API
-with relative URLs (`/api/...`); the dev server proxies them.
+Pages are routed with React Router (the `react-router` package) in declarative mode:
+`<BrowserRouter>` in `main.tsx`, `<Routes>` in `App.tsx`.
+
+1. Write the page as a component in `web/src/`, for example `web/src/OrdersPage.tsx`, with its
+   styles in `web/src/index.css`. Link between pages with `<Link to="/...">` from `react-router`,
+   never a plain `<a>`, so the page does not reload.
+2. Add a `<Route path="/orders" element={<OrdersPage />} />` in `App.tsx`.
+3. Add a `*.test.tsx` next to it that mocks `fetch` as `StockPage.test.tsx` does, and renders the
+   page inside a `<MemoryRouter>` (a `Link` needs a router). `App.test.tsx` checks the routes.
+
+Call the API with relative URLs (`/api/...`); the dev server proxies them. The Vite dev server
+answers any other path, such as `/status`, with `index.html`, so a page reloads at its own URL.
 
 ## The database
 
-There are no tables yet. The first feature ticket adds the first table, and chooses how schema
-changes (migrations) are written and run; nothing is chosen yet. Put whatever it is under `api/`,
-make it run in Docker Compose and in CI, and document it here and in the README.
+Schema changes are plain SQL files in `api/migrations/`, applied by `migrate()` in
+`api/src/migrate.ts`. The API runs it every time it starts, before it listens, so
+`docker compose up --build`, `npm run dev` and `npm start` all bring the database up to date.
+It records each applied file's name in the `schema_migrations` table, applies the others in
+file name order, each in its own transaction, and holds a Postgres advisory lock while it works,
+so two API processes starting together cannot both apply a file.
+
+Tables today: `stock_items` (`id`, `name`, `quantity` as `numeric(12,3)` that cannot go below 0,
+`unit`, `created_at`, `updated_at`), with names unique ignoring case (`lower(name)`).
+
+To change the schema:
+
+1. Add a new file with the next number: `api/migrations/002_what_it_does.sql`. Keep the
+   three-digit prefix: files are applied in name order.
+2. Never edit or rename a file that has been merged: databases that already ran it will not run
+   it again. Fix a mistake with a new file.
+3. Restart the API (or run the tests), and check the change in `api/src/**/*.test.ts`.
+
+The tests use their own database, `pantry_test`, on the same Postgres server as `DATABASE_URL`
+(or `postgres://pantry:pantry@localhost:5432/pantry` when it is unset). `api/src/test-database.ts`
+creates it when missing and migrates it before the tests start, so `npm test`, CI and
+`docker compose run --build --rm api npm test` never touch the `pantry` database. The Postgres
+user needs permission to create databases, which the `pantry` user in Compose and CI has.
+`migrate.test.ts` also creates and drops a `pantry_test_migrate` database.
 
 ## Rules
 
