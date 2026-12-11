@@ -18,6 +18,9 @@ export interface StockItem {
   name: string;
   quantity: number;
   unit: string;
+  // Null when the item is never reordered. Low is set by the API: some left, at or below this.
+  reorderLevel: number | null;
+  low: boolean;
 }
 
 const UNIT_SUGGESTIONS = ['kg', 'g', 'L', 'ml', 'bottles', 'pieces', 'packs'];
@@ -161,6 +164,7 @@ export function StockPage() {
 
   const updating = items?.find((item) => item.id === updatingId);
   const outOfStock = items?.filter((item) => item.quantity === 0).length ?? 0;
+  const low = items?.filter((item) => item.low).length ?? 0;
 
   return (
     <div className="stock-page" ref={page}>
@@ -171,7 +175,7 @@ export function StockPage() {
           items.length > 0 &&
           `${items.length} ${items.length === 1 ? 'item' : 'items'}${
             outOfStock ? `, ${outOfStock} out of stock` : ''
-          }`
+          }${low ? `, ${low} low` : ''}`
         }
         actions={
           items?.length !== 0 && (
@@ -265,6 +269,12 @@ export function StockPage() {
 function StockRow({ item, onOpen }: { item: StockItem; onOpen: () => void }) {
   const amountId = `stock-amount-${item.id}`;
   const empty = item.quantity === 0;
+  // Out of stock has its own mark, so an empty item is never also shown as Low.
+  const amountClass = empty
+    ? 'stock-row-amount is-empty'
+    : item.low
+      ? 'stock-row-amount is-low'
+      : 'stock-row-amount';
   return (
     <button
       type="button"
@@ -277,11 +287,9 @@ function StockRow({ item, onOpen }: { item: StockItem; onOpen: () => void }) {
       <span className="stock-row-name">
         {item.name}
         {empty && <span className="badge badge-danger">Out of stock</span>}
+        {item.low && <span className="badge badge-low">Low</span>}
       </span>
-      <span
-        id={amountId}
-        className={empty ? 'stock-row-amount is-empty' : 'stock-row-amount'}
-      >
+      <span id={amountId} className={amountClass}>
         <span className="stock-row-quantity">{item.quantity}</span>{' '}
         <span className="stock-row-unit">{item.unit}</span>
       </span>
@@ -292,7 +300,7 @@ function StockRow({ item, onOpen }: { item: StockItem; onOpen: () => void }) {
   );
 }
 
-type Mode = 'use' | 'set';
+type Mode = 'use' | 'set' | 'reorder';
 
 function UpdateSheet({
   item,
@@ -314,8 +322,12 @@ function UpdateSheet({
 
   const check = checkAmount(
     amount,
-    mode === 'use' ? 'Enter how much you used' : 'Enter the new total',
-    mode === 'set',
+    mode === 'use'
+      ? 'Enter how much you used'
+      : mode === 'set'
+        ? 'Enter the new total'
+        : 'Enter the reorder level',
+    mode !== 'use',
   );
   const fieldError = error || (touched && check.error) || '';
 
@@ -328,6 +340,24 @@ function UpdateSheet({
     if (!inFlight.current) onClose();
   };
 
+  // Sends one change to the API. A reorder level is sent alone, so the amount is never touched.
+  async function save(
+    request: () => Promise<StockItem>,
+    message: string,
+  ): Promise<void> {
+    inFlight.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      onChanged(await request(), message);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (inFlight.current) return;
@@ -336,26 +366,30 @@ function UpdateSheet({
       return;
     }
     const value = check.value;
-    inFlight.current = true;
-    setSaving(true);
-    setError('');
-    try {
-      const changed =
-        mode === 'use'
-          ? await send(`/api/stock/${item.id}/use`, 'POST', { amount: value })
-          : await send(`/api/stock/${item.id}`, 'PATCH', { quantity: value });
-      onChanged(
-        changed,
-        mode === 'use'
-          ? `Used ${amountText(value, item.unit)} of ${item.name}`
-          : `Set ${item.name} to ${amountText(value, item.unit)}`,
+    if (mode === 'use') {
+      await save(
+        () => send(`/api/stock/${item.id}/use`, 'POST', { amount: value }),
+        `Used ${amountText(value, item.unit)} of ${item.name}`,
       );
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      inFlight.current = false;
-      setSaving(false);
+    } else if (mode === 'set') {
+      await save(
+        () => send(`/api/stock/${item.id}`, 'PATCH', { quantity: value }),
+        `Set ${item.name} to ${amountText(value, item.unit)}`,
+      );
+    } else {
+      await save(
+        () => send(`/api/stock/${item.id}`, 'PATCH', { reorderLevel: value }),
+        `${item.name} will be marked Low at ${amountText(value, item.unit)}`,
+      );
     }
+  }
+
+  async function removeLevel() {
+    if (inFlight.current) return;
+    await save(
+      () => send(`/api/stock/${item.id}`, 'PATCH', { reorderLevel: null }),
+      `${item.name} is no longer marked Low`,
+    );
   }
 
   const valid = check.error === undefined;
@@ -365,9 +399,13 @@ function UpdateSheet({
       ? valid
         ? `Use ${amountText(check.value, item.unit)}`
         : 'Use'
-      : valid
-        ? `Set to ${amountText(check.value, item.unit)}`
-        : 'Set total';
+      : mode === 'set'
+        ? valid
+          ? `Set to ${amountText(check.value, item.unit)}`
+          : 'Set total'
+        : valid
+          ? `Mark Low at ${amountText(check.value, item.unit)}`
+          : 'Set reorder level';
 
   return (
     <Sheet
@@ -381,12 +419,13 @@ function UpdateSheet({
       returnFocus={() => document.getElementById(rowId(item.id))}
     >
       <form className="sheet-form" onSubmit={submit} noValidate>
-        <fieldset className="segmented" disabled={saving}>
+        <fieldset className="segmented segmented-3" disabled={saving}>
           <legend className="visually-hidden">What to record</legend>
           {(
             [
               ['use', 'Used'],
               ['set', 'New total'],
+              ['reorder', 'Reorder at'],
             ] as const
           ).map(([value, label]) => (
             <label key={value} className="segmented-option">
@@ -397,7 +436,12 @@ function UpdateSheet({
                 checked={mode === value}
                 onChange={() => {
                   setMode(value);
-                  setAmount('');
+                  // The level is changed from its current value, so it is filled in, not blank.
+                  setAmount(
+                    value === 'reorder' && item.reorderLevel !== null
+                      ? String(item.reorderLevel)
+                      : '',
+                  );
                   setTouched(false);
                   setError('');
                 }}
@@ -410,17 +454,23 @@ function UpdateSheet({
           label={
             mode === 'use'
               ? `Amount used (${item.unit})`
-              : `New total (${item.unit})`
+              : mode === 'set'
+                ? `New total (${item.unit})`
+                : `Reorder at (${item.unit})`
           }
           hint={
             mode === 'set'
               ? `Now ${amountText(item.quantity, item.unit)}`
-              : undefined
+              : mode === 'reorder'
+                ? item.reorderLevel === null
+                  ? 'Not set: this item is never marked Low.'
+                  : `Now reorder at ${amountText(item.reorderLevel, item.unit)}. Marked Low at or below this amount.`
+                : undefined
           }
           type="text"
           inputMode="decimal"
           autoComplete="off"
-          data-autofocus={mode === 'set' ? true : undefined}
+          data-autofocus={mode !== 'use' ? true : undefined}
           value={amount}
           onChange={(event) => edit(event.target.value)}
           onBlur={() => setTouched((was) => was || amount.trim() !== '')}
@@ -430,6 +480,17 @@ function UpdateSheet({
           readOnly={saving}
           error={fieldError}
         />
+        {mode === 'reorder' && item.reorderLevel !== null && (
+          <Button
+            variant="ghost"
+            size="lg"
+            block
+            onClick={removeLevel}
+            disabled={saving}
+          >
+            Remove reorder level
+          </Button>
+        )}
         {mode === 'use' && (
           <div
             className="chips"
@@ -481,6 +542,7 @@ interface AddErrors {
   name?: string;
   amount?: string;
   unit?: string;
+  reorder?: string;
 }
 
 function AddItemSheet({
@@ -495,6 +557,7 @@ function AddItemSheet({
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [unit, setUnit] = useState('');
+  const [reorder, setReorder] = useState('');
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<AddErrors>({});
   const [error, setError] = useState('');
@@ -517,12 +580,23 @@ function AddItemSheet({
     event.preventDefault();
     if (inFlight.current) return;
     const quantity = checkAmount(amount, 'Enter how much there is', true);
+    // Optional: an empty reorder level means the item is never marked Low.
+    const level =
+      reorder.trim() === ''
+        ? { value: null }
+        : parseAmount(reorder, { allowZero: true });
     const found: AddErrors = {
       name: name.trim() ? undefined : 'Enter a name',
       amount: quantity.error,
       unit: unit.trim() ? undefined : 'Enter a unit',
+      reorder: 'error' in level ? level.error : undefined,
     };
-    if (found.name || found.unit || quantity.error !== undefined) {
+    if (
+      found.name ||
+      found.unit ||
+      found.reorder ||
+      quantity.error !== undefined
+    ) {
       flushSync(() => setErrors(found));
       form.current
         ?.querySelector<HTMLElement>('[aria-invalid="true"]')
@@ -538,6 +612,7 @@ function AddItemSheet({
         name,
         quantity: quantity.value,
         unit,
+        reorderLevel: 'value' in level ? level.value : null,
       });
     } catch (err) {
       setError((err as Error).message);
@@ -601,6 +676,17 @@ function AddItemSheet({
             </button>
           ))}
         </div>
+        <Field
+          label="Reorder at (optional)"
+          hint="Marked Low at or below this amount. Leave empty to never mark it Low."
+          type="text"
+          inputMode="decimal"
+          value={reorder}
+          onChange={(event) => edit(setReorder, 'reorder')(event.target.value)}
+          readOnly={saving}
+          autoComplete="off"
+          error={errors.reorder}
+        />
         {error && (
           <p className="alert alert-danger" role="alert">
             {error}

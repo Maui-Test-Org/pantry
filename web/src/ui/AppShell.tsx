@@ -20,6 +20,9 @@ export function AppShell() {
             <NavLink to="/" end className="app-nav-link">
               Stock
             </NavLink>
+            <NavLink to="/shopping-list" className="app-nav-link">
+              Shopping list
+            </NavLink>
             <NavLink to="/status" className="app-nav-link">
               Status
             </NavLink>
