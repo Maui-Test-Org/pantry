@@ -1,4 +1,5 @@
 import { buildApp } from './app.js';
+import { migrate } from './migrate.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -9,6 +10,13 @@ if (!databaseUrl) {
 }
 
 const app = buildApp({ databaseUrl, logger: true });
+
+const applied = await migrate(databaseUrl);
+app.log.info(
+  applied.length > 0
+    ? `applied migrations: ${applied.join(', ')}`
+    : 'database schema is up to date',
+);
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, async () => {

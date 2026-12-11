@@ -1,10 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, inject, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 
-// Falls back to the Postgres from `docker compose up -d db`, so `npm test` works without a .env file.
-const databaseUrl =
-  process.env.DATABASE_URL ?? 'postgres://pantry:pantry@localhost:5432/pantry';
+const databaseUrl = inject('databaseUrl');
 
 describe('GET /api/health', () => {
   let app: FastifyInstance;
