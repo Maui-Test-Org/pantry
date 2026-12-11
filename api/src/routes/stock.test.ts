@@ -61,6 +61,8 @@ describe('POST /api/stock', () => {
       name: 'Flour',
       quantity: 2.5,
       unit: 'kg',
+      reorderLevel: null,
+      low: false,
     });
   });
 
@@ -117,9 +119,30 @@ describe('GET /api/stock', () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([
-      { id: 3, name: 'Eggs', quantity: 0, unit: 'pieces' },
-      { id: 2, name: 'Olive oil', quantity: 3, unit: 'bottles' },
-      { id: 1, name: 'rice', quantity: 10, unit: 'kg' },
+      {
+        id: 3,
+        name: 'Eggs',
+        quantity: 0,
+        unit: 'pieces',
+        reorderLevel: null,
+        low: false,
+      },
+      {
+        id: 2,
+        name: 'Olive oil',
+        quantity: 3,
+        unit: 'bottles',
+        reorderLevel: null,
+        low: false,
+      },
+      {
+        id: 1,
+        name: 'rice',
+        quantity: 10,
+        unit: 'kg',
+        reorderLevel: null,
+        low: false,
+      },
     ]);
   });
 });
@@ -140,6 +163,8 @@ describe('PATCH /api/stock/:id', () => {
       name: 'Flour',
       quantity: 25.5,
       unit: 'kg',
+      reorderLevel: null,
+      low: false,
     });
     expect(await quantityInDatabase(1)).toBe('25.500');
   });
@@ -188,6 +213,8 @@ describe('POST /api/stock/:id/use', () => {
       name: 'Flour',
       quantity: 1.75,
       unit: 'kg',
+      reorderLevel: null,
+      low: false,
     });
   });
 
@@ -341,5 +368,237 @@ describe('POST /api/stock/:id/use', () => {
 
     expect(response.statusCode).toBe(400);
     expect(await quantityInDatabase(1)).toBe('2.000');
+  });
+});
+
+// The reorder level rules: "Low" is some left at or below the level. Out of stock is its own mark.
+describe('reorder level', () => {
+  async function lowFlag(name: string) {
+    const list = await app.inject({ method: 'GET', url: '/api/stock' });
+    return list.json().find((item: { name: string }) => item.name === name).low;
+  }
+
+  async function patch(id: number, body: object) {
+    return app.inject({ method: 'PATCH', url: `/api/stock/${id}`, body });
+  }
+
+  async function use(id: number, amount: number) {
+    return app.inject({
+      method: 'POST',
+      url: `/api/stock/${id}/use`,
+      body: { amount },
+    });
+  }
+
+  it('sets a reorder level when adding an item', async () => {
+    const response = await addItem({
+      name: 'Flour',
+      quantity: 10,
+      unit: 'kg',
+      reorderLevel: 5,
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({ reorderLevel: 5, low: false });
+  });
+
+  it('leaves the level empty when adding an item without one, or with null', async () => {
+    const without = await addItem({ name: 'Salt', quantity: 1, unit: 'kg' });
+    const withNull = await addItem({
+      name: 'Pepper',
+      quantity: 1,
+      unit: 'kg',
+      reorderLevel: null,
+    });
+
+    expect(without.json().reorderLevel).toBeNull();
+    expect(withNull.json().reorderLevel).toBeNull();
+  });
+
+  it.each([
+    ['a negative level', { reorderLevel: -1 }],
+    ['a level of text', { reorderLevel: '5' }],
+    ['more than 3 decimals', { reorderLevel: 1.2345 }],
+    ['an absurd level', { reorderLevel: 1e12 }],
+  ])('refuses %s when adding, with a 400', async (_, extra) => {
+    const response = await addItem({
+      name: 'Flour',
+      quantity: 1,
+      unit: 'kg',
+      ...extra,
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/stock' })).json(),
+    ).toEqual([]);
+  });
+
+  it('sets a level on an existing item without changing its amount', async () => {
+    await addItem({ name: 'Flour', quantity: 8, unit: 'kg' });
+
+    const response = await patch(1, { reorderLevel: 5 });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ quantity: 8, reorderLevel: 5 });
+    expect(await quantityInDatabase(1)).toBe('8.000');
+  });
+
+  it('changes the level without changing the amount', async () => {
+    await addItem({ name: 'Flour', quantity: 8, unit: 'kg', reorderLevel: 5 });
+
+    const response = await patch(1, { reorderLevel: 3 });
+
+    expect(response.json()).toMatchObject({ quantity: 8, reorderLevel: 3 });
+  });
+
+  it('removes the level with null, leaving the amount', async () => {
+    await addItem({ name: 'Flour', quantity: 2, unit: 'kg', reorderLevel: 5 });
+
+    const response = await patch(1, { reorderLevel: null });
+
+    expect(response.json()).toMatchObject({
+      quantity: 2,
+      reorderLevel: null,
+      low: false,
+    });
+  });
+
+  it('keeps the level when only the amount is set', async () => {
+    await addItem({ name: 'Flour', quantity: 8, unit: 'kg', reorderLevel: 5 });
+
+    const response = await patch(1, { quantity: 4 });
+
+    expect(response.json()).toMatchObject({ quantity: 4, reorderLevel: 5 });
+  });
+
+  it('refuses an empty change, and a bad level, leaving the item unchanged', async () => {
+    await addItem({ name: 'Flour', quantity: 8, unit: 'kg', reorderLevel: 5 });
+
+    expect((await patch(1, {})).statusCode).toBe(400);
+    expect((await patch(1, { reorderLevel: -2 })).statusCode).toBe(400);
+    expect((await patch(1, { reorderLevel: '4' })).statusCode).toBe(400);
+    expect((await patch(1, { reorderLevel: 0.0001 })).statusCode).toBe(400);
+    expect(await quantityInDatabase(1)).toBe('8.000');
+    expect(await lowFlag('Flour')).toBe(false);
+  });
+
+  it('is Low exactly at the level, and not above it', async () => {
+    await addItem({ name: 'Flour', quantity: 6, unit: 'kg', reorderLevel: 5 });
+
+    await use(1, 0.5);
+    expect(await lowFlag('Flour')).toBe(false);
+    await use(1, 0.5);
+    expect(await lowFlag('Flour')).toBe(true);
+  });
+
+  it('marks Low right away when using stock brings it to the level', async () => {
+    await addItem({
+      name: 'Oil',
+      quantity: 10,
+      unit: 'bottles',
+      reorderLevel: 4,
+    });
+
+    const response = await use(1, 6);
+
+    expect(response.json()).toMatchObject({ quantity: 4, low: true });
+  });
+
+  it('clears Low when a new total goes above the level', async () => {
+    await addItem({
+      name: 'Oil',
+      quantity: 2,
+      unit: 'bottles',
+      reorderLevel: 4,
+    });
+    expect(await lowFlag('Oil')).toBe(true);
+
+    const response = await patch(1, { quantity: 5 });
+
+    expect(response.json()).toMatchObject({ quantity: 5, low: false });
+  });
+
+  it('never marks an item Low when it has no level', async () => {
+    await addItem({ name: 'Salt', quantity: 1, unit: 'kg' });
+    await use(1, 0.5);
+
+    expect(await lowFlag('Salt')).toBe(false);
+  });
+
+  it('is out of stock, not Low, when using stock takes it to zero', async () => {
+    await addItem({
+      name: 'Eggs',
+      quantity: 2,
+      unit: 'pieces',
+      reorderLevel: 5,
+    });
+
+    const response = await use(1, 2);
+
+    expect(response.json()).toMatchObject({ quantity: 0, low: false });
+  });
+
+  it('clears the Low mark when the level is removed', async () => {
+    await addItem({
+      name: 'Oil',
+      quantity: 2,
+      unit: 'bottles',
+      reorderLevel: 4,
+    });
+
+    const response = await patch(1, { reorderLevel: null });
+
+    expect(response.json().low).toBe(false);
+  });
+});
+
+describe('GET /api/shopping-list', () => {
+  it('lists only the low and out-of-stock items, out of stock first, then by name', async () => {
+    await addItem({ name: 'rice', quantity: 1, unit: 'kg', reorderLevel: 2 });
+    await addItem({
+      name: 'Olive oil',
+      quantity: 0,
+      unit: 'bottles',
+      reorderLevel: 3,
+    });
+    await addItem({ name: 'Eggs', quantity: 0, unit: 'pieces' });
+    await addItem({ name: 'Flour', quantity: 10, unit: 'kg', reorderLevel: 5 });
+    await addItem({ name: 'Salt', quantity: 0.5, unit: 'kg', reorderLevel: 1 });
+    await addItem({ name: 'Sugar', quantity: 3, unit: 'kg' });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/shopping-list',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().map((item: { name: string }) => item.name)).toEqual([
+      'Eggs',
+      'Olive oil',
+      'rice',
+      'Salt',
+    ]);
+    expect(response.json()[0]).toEqual({
+      id: 3,
+      name: 'Eggs',
+      quantity: 0,
+      unit: 'pieces',
+      reorderLevel: null,
+      low: false,
+    });
+  });
+
+  it('is empty when nothing needs ordering', async () => {
+    await addItem({ name: 'Flour', quantity: 10, unit: 'kg', reorderLevel: 5 });
+    await addItem({ name: 'Sugar', quantity: 3, unit: 'kg' });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/shopping-list',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([]);
   });
 });
