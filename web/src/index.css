@@ -13,6 +13,9 @@
   --color-surface: #ffffff;
   --color-surface-sunken: #eceee9;
   --color-border: #dde1da;
+  --color-border-strong: #b9c0b6;
+  --color-surface-hover: #f8f9f7;
+  --color-backdrop: rgb(16 24 20 / 45%);
   --color-text: #1b2420;
   --color-muted: #59645d;
   --color-focus: #2f6fdb;
@@ -25,6 +28,8 @@
   --text-lg: 1.125rem;
   --text-xl: 1.5rem;
   --text-2xl: 1.75rem;
+  /* Inputs stay at 16px: anything smaller makes phones zoom in when one is focused. */
+  --text-input: 16px;
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -42,9 +47,25 @@
   --shadow-sm: 0 1px 2px rgb(16 24 20 / 6%);
   --shadow-md: 0 1px 3px rgb(16 24 20 / 8%), 0 4px 12px rgb(16 24 20 / 6%);
   --shadow-lg: 0 8px 32px rgb(16 24 20 / 18%);
-  --focus-ring: 0 0 0 3px var(--color-focus);
+  --hairline: 1px;
+  --focus-width: 3px;
+  --focus-offset: 2px;
+  --focus-ring: 0 0 0 var(--focus-width) var(--color-focus);
+  --focus-outline: var(--focus-width) solid var(--color-focus);
 
   --tap: 44px;
+  --tap-lg: 52px;
+  --input-height: 48px;
+  --row-height: 68px;
+  --row-name-min: 5rem;
+  --status-row-height: 60px;
+  --icon-md: 20px;
+  --icon-lg: 28px;
+  --handle-width: 40px;
+  --handle-height: 5px;
+  --toast-height: 3.5rem;
+  /* The phone's bottom bar: the large add button with --space-4 above and below it. */
+  --bottom-bar-height: calc(var(--tap-lg) + 2 * var(--space-4));
   --content-width: 46rem;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -84,15 +105,20 @@ a {
 }
 
 :focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset);
+}
+
+/* Headings take focus only from code, to keep a keyboard user's place; they are not controls. */
+[tabindex='-1']:focus {
   outline: none;
-  box-shadow: var(--focus-ring);
 }
 
 .visually-hidden {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
+  width: var(--hairline);
+  height: var(--hairline);
+  margin: calc(-1 * var(--hairline));
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
@@ -105,7 +131,7 @@ a {
   top: 0;
   z-index: 10;
   background: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: var(--hairline) solid var(--color-border);
 }
 
 .app-header-inner {
@@ -130,9 +156,9 @@ a {
 }
 
 .wordmark-mark {
-  width: 28px;
-  height: 28px;
-  padding: 4px;
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+  padding: var(--space-1);
   border-radius: var(--radius-sm);
   fill: var(--color-on-brand);
   background: var(--color-brand);
@@ -192,7 +218,7 @@ a {
 
 .card {
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  border: var(--hairline) solid var(--color-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
 }
@@ -206,7 +232,7 @@ a {
   gap: var(--space-2);
   min-height: var(--tap);
   padding: 0 var(--space-4);
-  border: 1px solid transparent;
+  border: var(--hairline) solid transparent;
   border-radius: var(--radius-md);
   font: inherit;
   font-weight: 650;
@@ -229,7 +255,7 @@ a {
 }
 
 .btn-lg {
-  min-height: 52px;
+  min-height: var(--tap-lg);
   padding: 0 var(--space-5);
   font-size: var(--text-lg);
 }
@@ -297,22 +323,21 @@ a {
   font-weight: 650;
 }
 
-/* 16px keeps phones from zooming in when the input is focused. */
 .input {
   width: 100%;
-  min-height: 48px;
+  min-height: var(--input-height);
   padding: 0 var(--space-3);
-  border: 1px solid var(--color-border);
+  border: var(--hairline) solid var(--color-border);
   border-radius: var(--radius-sm);
   font: inherit;
-  font-size: 16px;
+  font-size: var(--text-input);
   color: inherit;
   background: var(--color-surface);
   transition: border-color 0.15s;
 }
 
 .input:hover {
-  border-color: #b9c0b6;
+  border-color: var(--color-border-strong);
 }
 
 .input:focus-visible,
@@ -324,6 +349,11 @@ a {
 
 .input[aria-invalid='true'] {
   border-color: var(--color-danger);
+}
+
+.field-hint {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
 }
 
 .field-error {
@@ -395,22 +425,22 @@ a {
   list-style: none;
   overflow: hidden;
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  border: var(--hairline) solid var(--color-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
 }
 
 .stock-list > li + li {
-  border-top: 1px solid var(--color-border);
+  border-top: var(--hairline) solid var(--color-border);
 }
 
 .stock-row {
   display: grid;
-  grid-template-columns: 1fr auto 20px;
+  grid-template-columns: minmax(var(--row-name-min), 1fr) auto var(--icon-md);
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  min-height: 68px;
+  min-height: var(--row-height);
   padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
   border: 0;
   font: inherit;
@@ -421,7 +451,7 @@ a {
 }
 
 button.stock-row:hover {
-  background: #f8f9f7;
+  background: var(--color-surface-hover);
 }
 
 button.stock-row:active {
@@ -429,7 +459,7 @@ button.stock-row:active {
 }
 
 button.stock-row:focus-visible {
-  box-shadow: inset var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-width));
 }
 
 .stock-row-name {
@@ -445,8 +475,13 @@ button.stock-row:focus-visible {
 }
 
 .stock-row-amount {
-  white-space: nowrap;
   text-align: right;
+}
+
+/* Each stays whole; a long amount puts its unit on a second line instead of squeezing the name. */
+.stock-row-quantity,
+.stock-row-unit {
+  white-space: nowrap;
 }
 
 .stock-row-quantity {
@@ -466,8 +501,8 @@ button.stock-row:focus-visible {
 }
 
 .stock-row-chevron {
-  width: 20px;
-  height: 20px;
+  width: var(--icon-md);
+  height: var(--icon-md);
   fill: none;
   stroke: var(--color-muted);
   stroke-width: 2;
@@ -537,12 +572,12 @@ button.stock-row:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 60px;
+  min-height: var(--status-row-height);
   font-weight: 600;
 }
 
 .statuses li + li {
-  border-top: 1px solid var(--color-border);
+  border-top: var(--hairline) solid var(--color-border);
 }
 
 /* Sheet: a bottom sheet on phones, a centred dialog from 40rem up. */
@@ -562,7 +597,7 @@ button.stock-row:focus-visible {
 }
 
 .sheet::backdrop {
-  background: rgb(16 24 20 / 45%);
+  background: var(--color-backdrop);
   animation: fade-in 0.22s ease-out;
 }
 
@@ -576,8 +611,8 @@ button.stock-row:focus-visible {
 
 .sheet-handle {
   align-self: center;
-  width: 40px;
-  height: 5px;
+  width: var(--handle-width);
+  height: var(--handle-height);
   margin-bottom: var(--space-2);
   border-radius: var(--radius-full);
   background: var(--color-border);
@@ -680,7 +715,8 @@ button.stock-row:focus-visible {
 }
 
 .segmented-option input:focus-visible + span {
-  box-shadow: var(--focus-ring);
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset);
 }
 
 .chips {
@@ -689,10 +725,17 @@ button.stock-row:focus-visible {
   gap: var(--space-2);
 }
 
+.chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+}
+
 .chip {
   min-height: var(--tap);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-border);
+  min-width: var(--tap);
+  padding: 0 var(--space-3);
+  white-space: nowrap;
+  border: var(--hairline) solid var(--color-border);
   border-radius: var(--radius-full);
   font: inherit;
   font-weight: 650;
@@ -745,7 +788,7 @@ button.stock-row:focus-visible {
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(var(--space-2));
   }
 }
 
@@ -756,7 +799,14 @@ button.stock-row:focus-visible {
   }
 
   .stock-page {
-    padding-bottom: calc(80px + var(--safe-bottom));
+    padding-bottom: calc(var(--bottom-bar-height) + var(--safe-bottom));
+  }
+
+  /* Room to scroll the last row clear of a toast while one is showing. */
+  .stock-page:has(.toast) {
+    padding-bottom: calc(
+      var(--bottom-bar-height) + var(--toast-height) + var(--safe-bottom)
+    );
   }
 
   .add-item-button {
@@ -769,7 +819,7 @@ button.stock-row:focus-visible {
   }
 
   .stock-page .toast-region {
-    bottom: calc(88px + var(--safe-bottom));
+    bottom: calc(var(--bottom-bar-height) + var(--safe-bottom));
   }
 
   .stock-row-quantity {
