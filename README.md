@@ -16,7 +16,8 @@ You only need Docker Desktop. It runs the web app, the API and the database for 
 2. Get the code. Either:
    - with Git: `git clone https://github.com/Maui-Test-Org/pantry.git`, or
    - on the [GitHub page](https://github.com/Maui-Test-Org/pantry), click the green **Code**
-     button, then **Download ZIP**, and unzip it.
+     button, then **Download ZIP**, and unzip it. The unzipped folder is called `pantry-main`; that is
+     the folder the steps below call `pantry`.
 3. Open a terminal in the `pantry` folder:
    - Mac: open the Terminal app, type `cd ` (with a space), drag the `pantry` folder onto the
      window, and press Enter.
@@ -35,7 +36,8 @@ You only need Docker Desktop. It runs the web app, the API and the database for 
 
 When everything works, the page shows **Pantry** and three rows, **Web app**, **API** and
 **Database**, each marked **Up** in green. If a row says **Down** in red, that part is not
-working; press **Check again** after fixing it.
+working; press **Check again** after fixing it. If the API is down, the database shows
+**Unknown**, because the page checks the database through the API.
 
 ### Stop it
 
@@ -62,11 +64,11 @@ working; press **Check again** after fixing it.
 In a terminal in the `pantry` folder, run:
 
 ```sh
-docker compose run --rm api npm test
+docker compose run --build --rm api npm test
 ```
 
-It starts the database if it is not already running, runs every test, and prints how many
-passed.
+It rebuilds Pantry with your latest changes, starts the database if it is not already running,
+runs every test, and prints how many passed.
 
 ### The Node way
 

@@ -1,4 +1,5 @@
 # Local development only: the pantry/pantry credentials below are not secrets.
+# Ports are published on 127.0.0.1 only, so other machines on the network cannot reach them.
 services:
   db:
     image: postgres:16-alpine
@@ -7,7 +8,7 @@ services:
       POSTGRES_PASSWORD: pantry
       POSTGRES_DB: pantry
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -25,7 +26,7 @@ services:
       PORT: 3000
       HOST: 0.0.0.0
     ports:
-      - '3000:3000'
+      - '127.0.0.1:3000:3000'
     depends_on:
       db:
         condition: service_healthy
@@ -37,7 +38,7 @@ services:
     environment:
       API_URL: http://api:3000
     ports:
-      - '5173:5173'
+      - '127.0.0.1:5173:5173'
     depends_on:
       - api
 

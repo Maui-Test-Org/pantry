@@ -11,7 +11,7 @@ import { App } from './App';
 
 function statusOf(label: string) {
   const row = screen.getByText(label).closest('li')!;
-  return within(row).getByText(/^(Up|Down|Checking…)$/).textContent;
+  return within(row).getByText(/^(Up|Down|Unknown|Checking…)$/).textContent;
 }
 
 function mockHealth(body: object, status = 200) {
@@ -47,7 +47,7 @@ describe('status page', () => {
     expect(statusOf('API')).toBe('Up');
   });
 
-  it('shows the API and database down when the API cannot be reached', async () => {
+  it('shows the API down and the database unknown when the API cannot be reached', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => {
@@ -58,7 +58,7 @@ describe('status page', () => {
     render(<App />);
 
     await waitFor(() => expect(statusOf('API')).toBe('Down'));
-    expect(statusOf('Database')).toBe('Down');
+    expect(statusOf('Database')).toBe('Unknown');
     expect(statusOf('Web app')).toBe('Up');
   });
 

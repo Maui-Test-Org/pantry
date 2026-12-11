@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-type Status = 'up' | 'down';
+type Status = 'up' | 'down' | 'unknown';
 
 interface Health {
   api: Status;
@@ -18,7 +18,8 @@ async function fetchHealth(): Promise<Health> {
       database: body.database === 'up' ? 'up' : 'down',
     };
   } catch {
-    return { api: 'down', database: 'down' };
+    // Without the API nothing checked the database, so its state is not known.
+    return { api: 'down', database: 'unknown' };
   }
 }
 
@@ -52,9 +53,14 @@ export function App() {
   );
 }
 
+const STATUS_TEXT: Record<Status, string> = {
+  up: 'Up',
+  down: 'Down',
+  unknown: 'Unknown',
+};
+
 function StatusRow({ label, status }: { label: string; status?: Status }) {
-  const text =
-    status === 'up' ? 'Up' : status === 'down' ? 'Down' : 'Checking…';
+  const text = status ? STATUS_TEXT[status] : 'Checking…';
   return (
     <li>
       <span>{label}</span>
