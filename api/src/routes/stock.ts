@@ -11,8 +11,8 @@ interface StockItem {
   low: boolean;
 }
 
-// Low means some is left and it is at or below the reorder level. An item at 0 is out of stock,
-// which has its own mark, so it is not also Low. This is the only place the rule is written.
+// An item at 0 is out of stock, which has its own mark, so it is not also Low. This is the only
+// place the rule is written.
 const LOW =
   'quantity > 0 AND reorder_level IS NOT NULL AND quantity <= reorder_level';
 
@@ -77,7 +77,6 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
     return rows;
   });
 
-  // What needs ordering: out of stock first, then low, each sorted by name.
   app.get('/api/shopping-list', async () => {
     const { rows } = await pool.query<StockItem>(
       `SELECT ${COLUMNS} FROM stock_items
@@ -137,8 +136,7 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
     },
   );
 
-  // Sets the amount, the reorder level, or both. A key that is not sent is left as it is, so
-  // changing the level never changes the amount.
+  // A key that is not sent is left as it is, so changing the level never changes the amount.
   app.patch<{
     Params: { id: number };
     Body: { quantity?: number; reorderLevel?: number | null };

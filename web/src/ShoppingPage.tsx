@@ -4,7 +4,7 @@ import { buttonClass } from './ui/Button';
 import { PageHeader } from './ui/PageHeader';
 import type { StockItem } from './StockPage';
 
-// Only the items that need ordering: out of stock first, then low, as the API sorts them.
+// The API filters and sorts this list, so the page only shows what it returns.
 export function ShoppingPage() {
   const [items, setItems] = useState<StockItem[] | null>(null);
   const [loadError, setLoadError] = useState(false);

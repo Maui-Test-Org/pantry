@@ -518,7 +518,6 @@ button.stock-row:focus-visible {
   color: var(--color-warning-text);
 }
 
-/* Shopping list: the same rows as the stock list, without the chevron, and no tap target. */
 .shopping-loading {
   color: var(--color-muted);
 }

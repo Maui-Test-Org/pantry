@@ -18,7 +18,7 @@ export interface StockItem {
   name: string;
   quantity: number;
   unit: string;
-  // Null when the item is never reordered. Low is set by the API: some left, at or below this.
+  // Low comes from the API (one rule, in stock.ts), so the web never works it out again.
   reorderLevel: number | null;
   low: boolean;
 }
@@ -340,7 +340,7 @@ function UpdateSheet({
     if (!inFlight.current) onClose();
   };
 
-  // Sends one change to the API. A reorder level is sent alone, so the amount is never touched.
+  // A reorder level is sent alone, so the amount is never touched.
   async function save(
     request: () => Promise<StockItem>,
     message: string,
@@ -580,7 +580,6 @@ function AddItemSheet({
     event.preventDefault();
     if (inFlight.current) return;
     const quantity = checkAmount(amount, 'Enter how much there is', true);
-    // Optional: an empty reorder level means the item is never marked Low.
     const level =
       reorder.trim() === ''
         ? { value: null }

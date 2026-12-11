@@ -371,7 +371,6 @@ describe('POST /api/stock/:id/use', () => {
   });
 });
 
-// The reorder level rules: "Low" is some left at or below the level. Out of stock is its own mark.
 describe('reorder level', () => {
   async function lowFlag(name: string) {
     const list = await app.inject({ method: 'GET', url: '/api/stock' });
