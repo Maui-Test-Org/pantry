@@ -1,6 +1,6 @@
 ---
 paths:
-  - "web/src/**"
+  - 'web/src/**'
 ---
 
 # Pages in the web app

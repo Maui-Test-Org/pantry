@@ -1,6 +1,6 @@
 ---
 paths:
-  - "api/migrations/**"
+  - 'api/migrations/**'
 ---
 
 # Migrations
