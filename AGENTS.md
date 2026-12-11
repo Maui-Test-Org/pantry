@@ -112,12 +112,15 @@ Build pages from the pieces in `web/src/ui/`, and add a piece there when a secon
 - `Button`: `variant` `primary` (the page's one main action), `secondary` (default), `ghost`
   (Cancel and other quiet actions) or `danger`; `size` `md` (44px, the smallest touch target) or
   `lg`; `block` for full width. `buttonClass({...})` gives a `Link` the same look.
-- `Field`: a labelled input with an optional `error` shown under it (as an alert, and linked to
-  the input with `aria-describedby`). Every other prop goes to the `<input>`.
+- `Field`: a labelled input with an optional `hint` and `error` shown under it (the error as an
+  alert). Both are linked to the input with `aria-describedby`. Every other prop goes to the
+  `<input>`. Forms use `noValidate` and show their own messages, not browser bubbles.
 - `Sheet`: a modal on the native `<dialog>`: a bottom sheet on phones, a centred dialog from
-  40rem up. Render it to open it and stop rendering it to close it (`onClose` is called for
-  Escape and a tap outside). It is labelled by its `title`, focuses the element marked
-  `data-autofocus`, and gives focus back to what had it before.
+  40rem up. Render it to open it and stop rendering it to close it. It never closes itself:
+  Escape and a tap outside call `onClose` and the parent decides, so a sheet can refuse to close
+  while a save is in flight. A tap counts as outside only when it starts and ends on the
+  backdrop. It is labelled by its `title`, focuses the element marked `data-autofocus` (or the
+  title), and gives focus back to the opener, or to `returnFocus()` when the opener is gone.
 - `PageHeader`: the page's `<h1>`, an optional subtitle, and its actions on the right.
 - `Toast`: a short confirmation in a polite live region (`role="status"`); it hides itself.
 - `.card`, `.badge` (with `.badge-danger` or `.status-up` / `.status-down`), `.alert alert-danger`

@@ -32,7 +32,11 @@ with none left is marked **Out of stock**.
 - **After a delivery or a stock count**: tap the item, choose **New total**, type the new amount
   and press **Set to ...**. An item that is out of stock opens on **New total**.
 
-Press **Cancel**, tap outside the box or press `Esc` to close it without changing anything.
+Press **Cancel**, tap outside the box or press `Esc` to close it without changing anything. While
+Pantry is saving a change, the box stays open until the save finishes.
+
+Amounts can use a comma or a dot (`0,5` or `0.5`). Pantry refuses `0` when using some, negative
+numbers and amounts with more than 3 decimal places, and says why in the box.
 
 Items cannot be renamed or deleted yet.
 
