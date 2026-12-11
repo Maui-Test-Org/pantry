@@ -72,7 +72,10 @@ in `docker-compose.yml` are local development values, not secrets.
    queries, always with parameters (`pool.query('... where id = $1', [id])`), never by building
    SQL strings. When `app.ts` grows, move routes into `api/src/routes/` as Fastify plugins.
 2. Add tests next to it in `api/src/*.test.ts`: build the app with `buildApp()` and call it with
-   `app.inject()`, and close it in `afterEach`. Tests use the real Postgres.
+   `app.inject()`, and close it in `afterEach`. Tests use the real Postgres, which today is the
+   same `pantry` database the app uses on a laptop. The first ticket whose tests write rows must
+   give the tests a database of their own (for example `pantry_test`) and keep test files from
+   sharing rows, so a test run never touches local data.
 
 ## How to add a page
 

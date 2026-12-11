@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 type Status = 'up' | 'down' | 'unknown';
 
@@ -28,9 +28,15 @@ export function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [checking, setChecking] = useState(false);
 
+  const latestCheck = useRef(0);
+
   const check = useCallback(async () => {
+    const thisCheck = ++latestCheck.current;
     setChecking(true);
-    setHealth(await fetchHealth());
+    const result = await fetchHealth();
+    // An older check can finish after a newer one; only the newest may update the page.
+    if (thisCheck !== latestCheck.current) return;
+    setHealth(result);
     setChecking(false);
   }, []);
 

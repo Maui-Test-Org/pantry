@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanup,
@@ -95,5 +96,32 @@ describe('status page', () => {
 
     await waitFor(() => expect(statusOf('Database')).toBe('Up'));
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the newest check when an older one finishes last', async () => {
+    let finishFirst: (response: Response) => void = () => {};
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () => new Promise<Response>((resolve) => (finishFirst = resolve)),
+      )
+      .mockImplementation(async () =>
+        Response.json({ api: 'up', database: 'up' }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(statusOf('Database')).toBe('Up'));
+    finishFirst(
+      Response.json({ api: 'up', database: 'down' }, { status: 503 }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(statusOf('Database')).toBe('Up');
   });
 });
