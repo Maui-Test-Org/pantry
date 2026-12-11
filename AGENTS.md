@@ -20,7 +20,7 @@ do not write code day to day, so keep [README.md](README.md) followable by them.
 api/migrations/           Numbered SQL migrations (001_create_stock_items.sql, ...), applied in name order
 api/src/app.ts            buildApp(): the Fastify app, its database pool, /api/health, and the route plugins
 api/src/app.test.ts       Health check tests, run against a real Postgres through app.inject
-api/src/routes/stock.ts   The stock routes (/api/stock) as a Fastify plugin, and stock.test.ts beside it
+api/src/routes/stock.ts   The stock routes (/api/stock, /api/shopping-list) as a Fastify plugin, and stock.test.ts beside it
 api/src/migrate.ts        migrate(): applies the migrations not yet applied; migrate.test.ts beside it
 api/src/server.ts         Starts the API: reads env, listens, migrates, closes the pool on SIGTERM/SIGINT;
                           server.test.ts runs it against a database that starts late
@@ -29,8 +29,9 @@ api/vitest.config.ts      API test config: the global setup, and test files one 
 api/tsconfig.json         Type checking (tests included); tsconfig.build.json builds to dist/ without tests
 web/index.html            The HTML page Vite serves
 web/src/main.tsx          Mounts the React app inside the BrowserRouter
-web/src/App.tsx           The routes, inside the AppShell: / is the stock list, /status the status page, any other not found
-web/src/StockPage.tsx     The stock list: one row per item, the update sheet (Used / New total) and the add sheet
+web/src/App.tsx           The routes, inside the AppShell: / is the stock list, /shopping-list the shopping list, /status the status page, any other not found
+web/src/StockPage.tsx     The stock list: one row per item, the update sheet (Used / New total / Reorder at) and the add sheet
+web/src/ShoppingPage.tsx  The shopping list at /shopping-list: the items that are low or out of stock
 web/src/StatusPage.tsx    The status page at /status
 web/src/NotFoundPage.tsx  "Page not found", with a button back to the stock list
 web/src/ui/               The shared building blocks every page uses (see "How to add a page")
@@ -148,7 +149,10 @@ file name order, each in its own transaction, and holds a Postgres advisory lock
 so two API processes starting together cannot both apply a file.
 
 Tables today: `stock_items` (`id`, `name`, `quantity` as `numeric(12,3)` that cannot go below 0,
-`unit`, `created_at`, `updated_at`), with names unique ignoring case (`lower(name)`).
+`unit`, `reorder_level` as `numeric(12,3)` (null when the item is never reordered, else 0 or more),
+`created_at`, `updated_at`), with names unique ignoring case (`lower(name)`). An item is Low when
+its quantity is above 0 and at or below its reorder level; that rule is written once, in
+`api/src/routes/stock.ts`, and the API returns it as `low`.
 
 To change the schema:
 
