@@ -222,6 +222,19 @@ describe('POST /api/stock/:id/use', () => {
     expect(await quantityInDatabase(1)).toBe('2.000');
   });
 
+  it('says there is none left when the amount is 0', async () => {
+    await addItem({ name: 'Flour', quantity: 0, unit: 'kg' });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/stock/1/use',
+      body: { amount: 1 },
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json().message).toBe('There is no Flour left');
+  });
+
   it('names the amount it checked, even when a restock comes right after the check', async () => {
     await addItem({ name: 'Flour', quantity: 2, unit: 'kg' });
     const restocker = new pg.Client({ connectionString: databaseUrl });

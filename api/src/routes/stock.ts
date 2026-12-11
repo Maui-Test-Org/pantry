@@ -164,8 +164,12 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
         );
         if (rows.length === 0) {
           await client.query('ROLLBACK');
-          const { quantity: left, unit } = current.rows[0];
-          return sendError(reply, 409, `Only ${left} ${unit} left`);
+          const { name, quantity: left, unit } = current.rows[0];
+          const message =
+            left === 0
+              ? `There is no ${name} left`
+              : `Only ${left} ${unit} left`;
+          return sendError(reply, 409, message);
         }
         await client.query('COMMIT');
         return rows[0];
