@@ -5,6 +5,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router';
 import { Button, buttonClass } from './ui/Button';
 import { Field } from './ui/Field';
@@ -22,9 +23,37 @@ export interface StockItem {
 const UNIT_SUGGESTIONS = ['kg', 'g', 'L', 'ml', 'bottles', 'pieces', 'packs'];
 const USED_CHIPS = [1, 2, 5];
 
-// Matches the API's limits, so the browser stops most mistakes before they are sent.
+// The API's limits, checked here too so a mistake is explained before anything is sent.
 const MAX_AMOUNT = 1_000_000;
-const STEP = 0.001;
+
+// A plain decimal, with a comma or a dot: "2", "0.5", "0,5", ".5". No signs or exponents.
+const DECIMAL = /^(\d+([.,]\d*)?|[.,]\d+)$/;
+
+type AmountCheck = { value: number; error?: undefined } | { error: string };
+
+// "" is left to the caller, which knows what to ask for.
+export function parseAmount(
+  text: string,
+  { allowZero = false } = {},
+): AmountCheck {
+  const trimmed = text.trim();
+  if (!DECIMAL.test(trimmed)) return { error: 'Enter a number, like 2 or 0.5' };
+  const value = Number(trimmed.replace(',', '.'));
+  if (value === 0 && !allowZero) return { error: 'Enter more than 0' };
+  if (value > MAX_AMOUNT) {
+    return { error: `Enter ${MAX_AMOUNT.toLocaleString('en')} or less` };
+  }
+  if (Math.round(value * 1000) / 1000 !== value) {
+    return { error: 'Use at most 3 decimal places' };
+  }
+  return { value };
+}
+
+function checkAmount(text: string, empty: string, allowZero: boolean) {
+  return text.trim() === ''
+    ? { error: empty }
+    : parseAmount(text, { allowZero });
+}
 
 async function send(
   url: string,
@@ -55,8 +84,12 @@ async function send(
   return data as StockItem;
 }
 
-function amountText(quantity: number | string, unit: string) {
+function amountText(quantity: number, unit: string) {
   return `${quantity} ${unit}`;
+}
+
+function rowId(id: number) {
+  return `stock-item-${id}`;
 }
 
 export function StockPage() {
@@ -65,9 +98,12 @@ export function StockPage() {
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [focusAddedId, setFocusAddedId] = useState<number | null>(null);
 
   const latestLoad = useRef(0);
   const loading = useRef(false);
+  const page = useRef<HTMLDivElement>(null);
+  const lastAddedId = useRef<number | null>(null);
 
   const load = useCallback(async () => {
     const thisLoad = ++latestLoad.current;
@@ -92,6 +128,24 @@ export function StockPage() {
     void load();
   }, [load]);
 
+  const addedRowOrTitle = (id: number | null) =>
+    (id !== null && document.getElementById(rowId(id))) ||
+    page.current?.querySelector('h1');
+
+  // Adding the first item removes the button that opened the add sheet, and focus with it.
+  useEffect(() => {
+    if (!items?.some((item) => item.id === focusAddedId)) return;
+    const active = document.activeElement;
+    if (!active || active === document.body)
+      addedRowOrTitle(focusAddedId)?.focus();
+    setFocusAddedId(null);
+  }, [focusAddedId, items]);
+
+  const openAddSheet = () => {
+    lastAddedId.current = null;
+    setAdding(true);
+  };
+
   const notify = (text: string) => setToast({ id: Date.now(), text });
   const clearToast = useCallback(() => setToast(null), []);
 
@@ -109,7 +163,7 @@ export function StockPage() {
   const outOfStock = items?.filter((item) => item.quantity === 0).length ?? 0;
 
   return (
-    <div className="stock-page">
+    <div className="stock-page" ref={page}>
       <PageHeader
         title="Stock list"
         subtitle={
@@ -125,7 +179,7 @@ export function StockPage() {
               variant="primary"
               size="lg"
               className="add-item-button"
-              onClick={() => setAdding(true)}
+              onClick={openAddSheet}
             >
               <span aria-hidden="true" className="btn-icon">
                 +
@@ -163,7 +217,7 @@ export function StockPage() {
         <div className="empty-state">
           <p className="empty-state-title">No items yet</p>
           <p>Add what is in the stock room to start keeping track.</p>
-          <Button variant="primary" size="lg" onClick={() => setAdding(true)}>
+          <Button variant="primary" size="lg" onClick={openAddSheet}>
             Add your first item
           </Button>
         </div>
@@ -183,7 +237,9 @@ export function StockPage() {
           onClose={() => setUpdatingId(null)}
           onChanged={(changed, message) => {
             replaceItem(changed);
-            setUpdatingId(null);
+            setUpdatingId((current) =>
+              current === changed.id ? null : current,
+            );
             notify(message);
           }}
         />
@@ -191,8 +247,11 @@ export function StockPage() {
       {adding && (
         <AddItemSheet
           onClose={() => setAdding(false)}
+          returnFocus={() => addedRowOrTitle(lastAddedId.current)}
           onAdded={(added) => {
+            lastAddedId.current = added.id;
             setAdding(false);
+            setFocusAddedId(added.id);
             notify(`Added ${added.name}`);
             return load();
           }}
@@ -209,6 +268,7 @@ function StockRow({ item, onOpen }: { item: StockItem; onOpen: () => void }) {
   return (
     <button
       type="button"
+      id={rowId(item.id)}
       className="stock-row"
       aria-label={`Update ${item.name}`}
       aria-describedby={amountId}
@@ -245,23 +305,40 @@ function UpdateSheet({
 }) {
   const [mode, setMode] = useState<Mode>(item.quantity > 0 ? 'use' : 'set');
   const [amount, setAmount] = useState('');
+  // Errors wait until the box is left or Enter is pressed, so typing "0.5" never flashes one.
+  const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   // State updates are not applied between two quick taps; the ref is.
   const inFlight = useRef(false);
+
+  const check = checkAmount(
+    amount,
+    mode === 'use' ? 'Enter how much you used' : 'Enter the new total',
+    mode === 'set',
+  );
+  const fieldError = error || (touched && check.error) || '';
 
   const edit = (next: string) => {
     setAmount(next);
     setError('');
   };
 
+  const close = () => {
+    if (!inFlight.current) onClose();
+  };
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (inFlight.current) return;
+    if (check.error !== undefined) {
+      setTouched(true);
+      return;
+    }
+    const value = check.value;
     inFlight.current = true;
     setSaving(true);
     setError('');
-    const value = Number(amount);
     try {
       const changed =
         mode === 'use'
@@ -281,15 +358,15 @@ function UpdateSheet({
     }
   }
 
-  const hasAmount = amount !== '';
+  const valid = check.error === undefined;
   const confirmLabel = saving
     ? 'Saving…'
     : mode === 'use'
-      ? hasAmount
-        ? `Use ${amountText(amount, item.unit)}`
+      ? valid
+        ? `Use ${amountText(check.value, item.unit)}`
         : 'Use'
-      : hasAmount
-        ? `Set to ${amountText(amount, item.unit)}`
+      : valid
+        ? `Set to ${amountText(check.value, item.unit)}`
         : 'Set total';
 
   return (
@@ -300,10 +377,11 @@ function UpdateSheet({
           ? `${amountText(item.quantity, item.unit)} in stock`
           : 'Out of stock'
       }
-      onClose={onClose}
+      onClose={close}
+      returnFocus={() => document.getElementById(rowId(item.id))}
     >
-      <form className="sheet-form" onSubmit={submit}>
-        <fieldset className="segmented">
+      <form className="sheet-form" onSubmit={submit} noValidate>
+        <fieldset className="segmented" disabled={saving}>
           <legend className="visually-hidden">What to record</legend>
           {(
             [
@@ -319,6 +397,8 @@ function UpdateSheet({
                 checked={mode === value}
                 onChange={() => {
                   setMode(value);
+                  setAmount('');
+                  setTouched(false);
                   setError('');
                 }}
               />
@@ -332,36 +412,47 @@ function UpdateSheet({
               ? `Amount used (${item.unit})`
               : `New total (${item.unit})`
           }
-          type="number"
+          hint={
+            mode === 'set'
+              ? `Now ${amountText(item.quantity, item.unit)}`
+              : undefined
+          }
+          type="text"
           inputMode="decimal"
-          data-autofocus
+          autoComplete="off"
+          data-autofocus={mode === 'set' ? true : undefined}
           value={amount}
           onChange={(event) => edit(event.target.value)}
-          required
-          min={mode === 'use' ? STEP : 0}
-          max={MAX_AMOUNT}
-          step={STEP}
-          error={error}
+          onBlur={() => setTouched((was) => was || amount.trim() !== '')}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') setTouched(true);
+          }}
+          readOnly={saving}
+          error={fieldError}
         />
         {mode === 'use' && (
-          <div className="chips" role="group" aria-label="Quick amounts">
+          <div
+            className="chips"
+            role="group"
+            aria-label={`Quick amounts (${item.unit})`}
+          >
             {USED_CHIPS.map((chip) => (
               <button
                 key={chip}
                 type="button"
                 className="chip"
-                aria-pressed={amount === String(chip)}
-                disabled={chip > item.quantity}
+                aria-pressed={valid && check.value === chip}
+                disabled={saving || chip > item.quantity}
                 onClick={() => edit(String(chip))}
               >
-                {amountText(chip, item.unit)}
+                {chip}
               </button>
             ))}
             <button
               type="button"
               className="chip"
-              aria-pressed={hasAmount && Number(amount) === item.quantity}
-              disabled={item.quantity === 0}
+              aria-pressed={valid && check.value === item.quantity}
+              disabled={saving || item.quantity === 0}
               onClick={() => edit(String(item.quantity))}
             >
               All
@@ -369,14 +460,14 @@ function UpdateSheet({
           </div>
         )}
         <div className="sheet-actions">
-          <Button variant="ghost" size="lg" onClick={onClose}>
+          <Button variant="ghost" size="lg" onClick={close} disabled={saving}>
             Cancel
           </Button>
           <Button
             type="submit"
             variant="primary"
             size="lg"
-            disabled={saving || !hasAmount}
+            disabled={saving || !valid}
           >
             {confirmLabel}
           </Button>
@@ -386,91 +477,137 @@ function UpdateSheet({
   );
 }
 
+interface AddErrors {
+  name?: string;
+  amount?: string;
+  unit?: string;
+}
+
 function AddItemSheet({
   onClose,
   onAdded,
+  returnFocus,
 }: {
   onClose: () => void;
   onAdded: (item: StockItem) => Promise<void>;
+  returnFocus: () => HTMLElement | null | undefined;
 }) {
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [unit, setUnit] = useState('');
   const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<AddErrors>({});
   const [error, setError] = useState('');
+  const inFlight = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
 
-  const edit = (set: (value: string) => void) => (value: string) => {
-    set(value);
-    setError('');
+  const edit =
+    (set: (value: string) => void, field: keyof AddErrors) =>
+    (value: string) => {
+      set(value);
+      setErrors((current) => ({ ...current, [field]: undefined }));
+      setError('');
+    };
+
+  const close = () => {
+    if (!inFlight.current) onClose();
   };
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (inFlight.current) return;
+    const quantity = checkAmount(amount, 'Enter how much there is', true);
+    const found: AddErrors = {
+      name: name.trim() ? undefined : 'Enter a name',
+      amount: quantity.error,
+      unit: unit.trim() ? undefined : 'Enter a unit',
+    };
+    if (found.name || found.unit || quantity.error !== undefined) {
+      flushSync(() => setErrors(found));
+      form.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus();
+      return;
+    }
+    inFlight.current = true;
     setSaving(true);
     setError('');
     let added: StockItem;
     try {
       added = await send('/api/stock', 'POST', {
         name,
-        quantity: Number(amount),
+        quantity: quantity.value,
         unit,
       });
     } catch (err) {
       setError((err as Error).message);
+      inFlight.current = false;
       setSaving(false);
       return;
     }
+    inFlight.current = false;
     await onAdded(added);
   }
 
   return (
-    <Sheet title="Add an item" onClose={onClose}>
-      <form className="sheet-form" onSubmit={submit}>
+    <Sheet title="Add an item" onClose={close} returnFocus={returnFocus}>
+      <form className="sheet-form" onSubmit={submit} noValidate ref={form}>
         <Field
           label="Name"
           data-autofocus
           value={name}
-          onChange={(event) => edit(setName)(event.target.value)}
-          required
+          onChange={(event) => edit(setName, 'name')(event.target.value)}
+          readOnly={saving}
           maxLength={100}
-          pattern=".*\S.*"
           autoComplete="off"
+          error={errors.name}
         />
         <div className="field-row">
           <Field
             label="Amount"
-            type="number"
+            type="text"
             inputMode="decimal"
             value={amount}
-            onChange={(event) => edit(setAmount)(event.target.value)}
-            required
-            min={0}
-            max={MAX_AMOUNT}
-            step={STEP}
+            onChange={(event) => edit(setAmount, 'amount')(event.target.value)}
+            readOnly={saving}
+            autoComplete="off"
+            error={errors.amount}
           />
           <Field
             label="Unit"
             value={unit}
-            onChange={(event) => edit(setUnit)(event.target.value)}
-            required
+            onChange={(event) => edit(setUnit, 'unit')(event.target.value)}
+            readOnly={saving}
             maxLength={100}
-            pattern=".*\S.*"
-            list="unit-suggestions"
             autoComplete="off"
+            error={errors.unit}
           />
         </div>
-        <datalist id="unit-suggestions">
+        <div
+          className="chips chips-wrap"
+          role="group"
+          aria-label="Common units"
+        >
           {UNIT_SUGGESTIONS.map((suggestion) => (
-            <option key={suggestion} value={suggestion} />
+            <button
+              key={suggestion}
+              type="button"
+              className="chip"
+              aria-pressed={unit.trim() === suggestion}
+              disabled={saving}
+              onClick={() => edit(setUnit, 'unit')(suggestion)}
+            >
+              {suggestion}
+            </button>
           ))}
-        </datalist>
+        </div>
         {error && (
           <p className="alert alert-danger" role="alert">
             {error}
           </p>
         )}
         <div className="sheet-actions">
-          <Button variant="ghost" size="lg" onClick={onClose}>
+          <Button variant="ghost" size="lg" onClick={close} disabled={saving}>
             Cancel
           </Button>
           <Button type="submit" variant="primary" size="lg" disabled={saving}>

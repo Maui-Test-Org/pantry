@@ -8,7 +8,7 @@ import {
   within,
 } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { StockPage, type StockItem } from './StockPage';
+import { parseAmount, StockPage, type StockItem } from './StockPage';
 
 const flour: StockItem = { id: 1, name: 'Flour', quantity: 2, unit: 'kg' };
 const oil: StockItem = {
@@ -65,17 +65,36 @@ function sheet() {
   return screen.getByRole('dialog');
 }
 
+// Focuses the row first, as a keyboard user's Enter would: a click does not focus a button in
+// Safari, nor in jsdom.
 function openItem(name: string) {
-  // A click focuses the button in browsers but not in jsdom.
   rowOf(name).focus();
   fireEvent.click(rowOf(name));
   return sheet();
 }
 
+function amountBox() {
+  return within(sheet()).getByRole('textbox') as HTMLInputElement;
+}
+
 function typeAmount(value: string) {
-  fireEvent.change(within(sheet()).getByRole('spinbutton'), {
-    target: { value },
-  });
+  fireEvent.change(amountBox(), { target: { value } });
+}
+
+function confirmButton() {
+  return within(sheet()).getByRole('button', { name: /^(Use|Set)/ });
+}
+
+// jsdom lays nothing out: give the dialog the box of a bottom sheet on a 320px wide phone.
+function layOutSheet() {
+  sheet().getBoundingClientRect = () => new DOMRect(0, 200, 320, 400);
+}
+
+function clickBackdrop() {
+  layOutSheet();
+  const dialog = sheet();
+  fireEvent.pointerDown(dialog, { clientX: 160, clientY: 100 });
+  fireEvent.click(dialog, { clientX: 160, clientY: 100 });
 }
 
 function openAddSheet() {
@@ -181,7 +200,7 @@ describe('stock page', () => {
     expect(screen.getByRole('status').textContent).toBe('Added Rice');
   });
 
-  it('suggests common units', async () => {
+  it('suggests common units as buttons that fill in the unit', async () => {
     mockApi({ 'GET /api/stock': [[[]]] });
     renderPage();
     await screen.findByText('No items yet');
@@ -190,19 +209,23 @@ describe('stock page', () => {
       screen.getByRole('button', { name: 'Add your first item' }),
     );
 
-    const unit = within(sheet()).getByLabelText('Unit');
-    const options = document.querySelectorAll(
-      `#${unit.getAttribute('list')} option`,
-    );
-    expect([...options].map((option) => option.getAttribute('value'))).toEqual([
-      'kg',
-      'g',
-      'L',
-      'ml',
-      'bottles',
-      'pieces',
-      'packs',
-    ]);
+    const units = within(sheet()).getByRole('group', { name: 'Common units' });
+    expect(
+      within(units)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['kg', 'g', 'L', 'ml', 'bottles', 'pieces', 'packs']);
+    const unit = within(sheet()).getByLabelText('Unit') as HTMLInputElement;
+    fireEvent.click(within(units).getByRole('button', { name: 'bottles' }));
+    expect(unit.value).toBe('bottles');
+    expect(
+      within(units)
+        .getByRole('button', { name: 'bottles' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    fireEvent.change(unit, { target: { value: 'crates' } });
+    expect(unit.value).toBe('crates');
+    expect(within(units).queryByRole('button', { pressed: true })).toBeNull();
   });
 
   it('shows the error in the add sheet and keeps what was typed', async () => {
@@ -280,17 +303,26 @@ describe('stock page', () => {
       (within(dialog).getByRole('radio', { name: 'Used' }) as HTMLInputElement)
         .checked,
     ).toBe(true);
-    expect(document.activeElement).toBe(within(dialog).getByRole('spinbutton'));
+    // Not the amount box: on a phone that raises the keyboard over the quick amounts.
+    expect(document.activeElement).toBe(
+      within(dialog).getByRole('heading', { name: 'Flour' }),
+    );
+    const chips = within(dialog).getByRole('group', {
+      name: 'Quick amounts (kg)',
+    });
     expect(
-      within(dialog)
-        .getByRole('button', { name: '5 kg' })
-        .hasAttribute('disabled'),
+      within(chips)
+        .getAllByRole('button')
+        .map((chip) => chip.textContent),
+    ).toEqual(['1', '2', '5', 'All']);
+    expect(
+      within(chips).getByRole('button', { name: '5' }).hasAttribute('disabled'),
     ).toBe(true);
 
-    fireEvent.click(within(dialog).getByRole('button', { name: '1 kg' }));
+    fireEvent.click(within(chips).getByRole('button', { name: '1' }));
     expect(
-      within(dialog)
-        .getByRole('button', { name: '1 kg' })
+      within(chips)
+        .getByRole('button', { name: '1' })
         .getAttribute('aria-pressed'),
     ).toBe('true');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Use 1 kg' }));
@@ -343,7 +375,7 @@ describe('stock page', () => {
 
     openItem('Flour');
     typeAmount('1');
-    const form = within(sheet()).getByRole('spinbutton').closest('form')!;
+    const form = amountBox().closest('form')!;
     fireEvent.submit(form);
     fireEvent.submit(form);
     answer([{ ...flour, quantity: 1 }]);
@@ -477,7 +509,12 @@ describe('stock page', () => {
 
     openItem('Flour');
     fireEvent.click(screen.getByRole('radio', { name: 'New total' }));
-    expect(screen.queryByRole('group', { name: 'Quick amounts' })).toBeNull();
+    expect(screen.queryByRole('group', { name: /Quick amounts/ })).toBeNull();
+    expect(amountBox().getAttribute('aria-describedby')).toBeTruthy();
+    expect(
+      document.getElementById(amountBox().getAttribute('aria-describedby')!)!
+        .textContent,
+    ).toBe('Now 2 kg');
     typeAmount('25');
     fireEvent.click(screen.getByRole('button', { name: 'Set to 25 kg' }));
 
@@ -486,5 +523,269 @@ describe('stock page', () => {
       quantity: 25,
     });
     expect(screen.getByRole('status').textContent).toBe('Set Flour to 25 kg');
+  });
+
+  it('keeps the sheet open while a change is saving, and shows a failure in it', async () => {
+    let answer!: (reply: Reply) => void;
+    mockApi({
+      'GET /api/stock': [[[flour]]],
+      'POST /api/stock/1/use': [new Promise<Reply>((r) => (answer = r))],
+    });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+
+    openItem('Flour');
+    typeAmount('1');
+    fireEvent.click(confirmButton());
+
+    const cancel = within(sheet()).getByRole('button', { name: 'Cancel' });
+    expect(cancel.hasAttribute('disabled')).toBe(true);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    clickBackdrop();
+    // Chrome can close a dialog on Escape without a cancel event.
+    (sheet() as HTMLDialogElement).close();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sheet().hasAttribute('open')).toBe(true);
+
+    answer([{ message: 'Only 0.5 kg left' }, 409]);
+    expect((await within(sheet()).findByRole('alert')).textContent).toBe(
+      'Only 0.5 kg left',
+    );
+    expect(cancel.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(cancel);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes on a tap outside only when it starts and ends outside the sheet', async () => {
+    mockApi({ 'GET /api/stock': [[[flour]]] });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+    openItem('Flour');
+    layOutSheet();
+
+    // A text selection dragged out of the sheet.
+    fireEvent.pointerDown(within(sheet()).getByRole('heading'));
+    fireEvent.click(sheet(), { clientX: 5, clientY: 5 });
+    // The dialog's scrollbar, inside its box.
+    fireEvent.pointerDown(sheet(), { clientX: 315, clientY: 300 });
+    fireEvent.click(sheet(), { clientX: 315, clientY: 300 });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+
+    clickBackdrop();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('accepts a comma as the decimal point and labels the button with the number', async () => {
+    const fetchMock = mockApi({
+      'GET /api/stock': [[[flour]]],
+      'POST /api/stock/1/use': [[{ ...flour, quantity: 1.5 }]],
+    });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+    openItem('Flour');
+
+    expect(amountBox().getAttribute('inputmode')).toBe('decimal');
+    expect(confirmButton().textContent).toBe('Use');
+    expect(confirmButton().hasAttribute('disabled')).toBe(true);
+    typeAmount('05');
+    expect(confirmButton().textContent).toBe('Use 5 kg');
+    typeAmount('0,5');
+    expect(confirmButton().textContent).toBe('Use 0.5 kg');
+    fireEvent.click(confirmButton());
+
+    await waitFor(() => expect(amountOf('Flour')).toBe('1.5 kg'));
+    expect(sentBody(fetchMock, 'POST /api/stock/1/use')).toEqual({
+      amount: 0.5,
+    });
+  });
+
+  it('explains an amount it cannot use, in the sheet, without sending it', async () => {
+    const fetchMock = mockApi({ 'GET /api/stock': [[[flour]]] });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+    openItem('Flour');
+
+    for (const [typed, message] of [
+      ['0', 'Enter more than 0'],
+      ['-1', 'Enter a number, like 2 or 0.5'],
+      ['1e2', 'Enter a number, like 2 or 0.5'],
+      ['two', 'Enter a number, like 2 or 0.5'],
+      ['0.0001', 'Use at most 3 decimal places'],
+      ['2000000', 'Enter 1,000,000 or less'],
+    ]) {
+      typeAmount(typed);
+      expect(confirmButton().hasAttribute('disabled')).toBe(true);
+      expect(confirmButton().textContent).toBe('Use');
+      fireEvent.blur(amountBox());
+      expect(within(sheet()).getByRole('alert').textContent).toBe(message);
+      expect(amountBox().getAttribute('aria-invalid')).toBe('true');
+    }
+
+    typeAmount('');
+    fireEvent.keyDown(amountBox(), { key: 'Enter' });
+    expect(within(sheet()).getByRole('alert').textContent).toBe(
+      'Enter how much you used',
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the typed amount when switching between Used and New total', async () => {
+    mockApi({ 'GET /api/stock': [[[flour]]] });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+    openItem('Flour');
+
+    fireEvent.click(screen.getByRole('button', { name: '1' }));
+    expect(amountBox().value).toBe('1');
+    fireEvent.click(screen.getByRole('radio', { name: 'New total' }));
+    expect(amountBox().value).toBe('');
+    expect(confirmButton().textContent).toBe('Set total');
+
+    typeAmount('3');
+    fireEvent.click(screen.getByRole('radio', { name: 'Used' }));
+    expect(amountBox().value).toBe('');
+    expect(confirmButton().textContent).toBe('Use');
+    expect(screen.queryByRole('button', { pressed: true })).toBeNull();
+  });
+
+  it('opens an out-of-stock item on New total with the amount box focused', async () => {
+    const fetchMock = mockApi({
+      'GET /api/stock': [[[{ ...flour, quantity: 0 }]]],
+      'PATCH /api/stock/1': [[{ ...flour, quantity: 0 }]],
+    });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+    openItem('Flour');
+
+    expect(
+      (screen.getByRole('radio', { name: 'New total' }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    expect(document.activeElement).toBe(amountBox());
+    expect(within(sheet()).getByText('Now 0 kg')).toBeTruthy();
+    typeAmount('0');
+    fireEvent.click(screen.getByRole('button', { name: 'Set to 0 kg' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sentBody(fetchMock, 'PATCH /api/stock/1')).toEqual({ quantity: 0 });
+  });
+
+  it('gives focus back to the row when the click that opened it focused nothing', async () => {
+    mockApi({ 'GET /api/stock': [[[flour]]] });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.click(rowOf('Flour'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(rowOf('Flour'));
+  });
+
+  it('says what is missing in the add sheet instead of sending it', async () => {
+    const fetchMock = mockApi({ 'GET /api/stock': [[[flour]]] });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+
+    openAddSheet();
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Add' }));
+
+    expect(
+      within(sheet())
+        .getAllByRole('alert')
+        .map((alert) => alert.textContent),
+    ).toEqual(['Enter a name', 'Enter how much there is', 'Enter a unit']);
+    expect(document.activeElement).toBe(within(sheet()).getByLabelText('Name'));
+
+    fillAddSheet('Rice', '1e2', ' ');
+    expect(
+      within(sheet())
+        .getAllByRole('alert')
+        .map((alert) => alert.textContent),
+    ).toEqual(['Enter a number, like 2 or 0.5', 'Enter a unit']);
+    expect(document.activeElement).toBe(
+      within(sheet()).getByLabelText('Amount'),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds an item with none in stock yet, and a comma decimal', async () => {
+    const salt: StockItem = { id: 5, name: 'Salt', quantity: 0, unit: 'kg' };
+    const pepper: StockItem = {
+      id: 6,
+      name: 'Pepper',
+      quantity: 2.5,
+      unit: 'kg',
+    };
+    const fetchMock = mockApi({
+      'GET /api/stock': [[[flour]], [[flour, salt]], [[flour, pepper, salt]]],
+      'POST /api/stock': [
+        [salt, 201],
+        [pepper, 201],
+      ],
+    });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+
+    openAddSheet();
+    fillAddSheet('Salt', '0', 'kg');
+    await screen.findByRole('button', { name: 'Update Salt' });
+    openAddSheet();
+    fillAddSheet('Pepper', '2,5', 'kg');
+    await screen.findByRole('button', { name: 'Update Pepper' });
+
+    expect(
+      callsTo(fetchMock, 'POST /api/stock').map(([, init]) =>
+        JSON.parse(init!.body as string),
+      ),
+    ).toEqual([
+      { name: 'Salt', quantity: 0, unit: 'kg' },
+      { name: 'Pepper', quantity: 2.5, unit: 'kg' },
+    ]);
+  });
+
+  it('moves focus to the new row after adding the first item', async () => {
+    const rice: StockItem = { id: 3, name: 'Rice', quantity: 2.5, unit: 'kg' };
+    mockApi({
+      'GET /api/stock': [[[]], [[rice]]],
+      'POST /api/stock': [[rice, 201]],
+    });
+    renderPage();
+    const first = await screen.findByRole('button', {
+      name: 'Add your first item',
+    });
+
+    first.focus();
+    fireEvent.click(first);
+    fillAddSheet('Rice', '2.5', 'kg');
+
+    await screen.findByRole('button', { name: 'Update Rice' });
+    await waitFor(() => expect(document.activeElement).toBe(rowOf('Rice')));
+  });
+});
+
+describe('parseAmount', () => {
+  it('reads plain decimals with a dot or a comma', () => {
+    expect(parseAmount('2')).toEqual({ value: 2 });
+    expect(parseAmount(' 0,5 ')).toEqual({ value: 0.5 });
+    expect(parseAmount('.5')).toEqual({ value: 0.5 });
+    expect(parseAmount('05')).toEqual({ value: 5 });
+    expect(parseAmount('0', { allowZero: true })).toEqual({ value: 0 });
+  });
+
+  it('refuses anything else', () => {
+    for (const text of [
+      '',
+      '0',
+      '-1',
+      '+1',
+      '1e2',
+      'Infinity',
+      '1,5,0',
+      '1.2.3',
+      'abc',
+    ]) {
+      expect(parseAmount(text).error).toBeTruthy();
+    }
   });
 });
