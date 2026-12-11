@@ -21,10 +21,11 @@ const oil: StockItem = {
 type Reply = [body: unknown, status?: number];
 
 // Answers each request with the next reply for its method and URL, and records the requests.
-function mockApi(replies: Record<string, Reply[]>) {
+// A reply given as a promise answers when the promise resolves.
+function mockApi(replies: Record<string, (Reply | Promise<Reply>)[]>) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const key = `${init?.method ?? 'GET'} ${url}`;
-    const reply = replies[key]?.shift();
+    const reply = await replies[key]?.shift();
     if (!reply) throw new Error(`Unexpected request: ${key}`);
     return Response.json(reply[0], { status: reply[1] ?? 200 });
   });
@@ -205,6 +206,56 @@ describe('stock page', () => {
     expect(
       (screen.getByLabelText('Used amount of Flour') as HTMLInputElement).value,
     ).toBe('');
+  });
+
+  it('keeps an amount changed while an older list reload was still loading', async () => {
+    const rice: StockItem = { id: 3, name: 'Rice', quantity: 2.5, unit: 'kg' };
+    let answerStaleReload!: (reply: Reply) => void;
+    const staleReload = new Promise<Reply>((resolve) => {
+      answerStaleReload = resolve;
+    });
+    const fetchMock = mockApi({
+      'GET /api/stock': [
+        [[flour]],
+        staleReload,
+        [[{ ...flour, quantity: 1.5 }, rice]],
+      ],
+      'POST /api/stock': [[rice, 201]],
+      'POST /api/stock/1/use': [[{ ...flour, quantity: 1.5 }]],
+    });
+    renderPage();
+    await screen.findByRole('rowheader', { name: 'Flour' });
+
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Rice' },
+    });
+    fireEvent.change(screen.getByLabelText('Amount'), {
+      target: { value: '2.5' },
+    });
+    fireEvent.change(screen.getByLabelText('Unit'), {
+      target: { value: 'kg' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) => url === '/api/stock' && !init,
+        ),
+      ).toHaveLength(2),
+    );
+
+    fireEvent.change(screen.getByLabelText('Used amount of Flour'), {
+      target: { value: '0.5' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Subtract used amount from Flour' }),
+    );
+    await waitFor(() => expect(amountOf('Flour')).toBe('1.5'));
+
+    answerStaleReload([[flour, rice]]);
+    await screen.findByRole('button', { name: 'Add item' });
+    expect(screen.getByRole('rowheader', { name: 'Rice' })).toBeTruthy();
+    expect(amountOf('Flour')).toBe('1.5');
   });
 
   it('refuses to use more than is left, with the message from the API', async () => {

@@ -47,9 +47,11 @@ export function StockPage() {
   const [loadError, setLoadError] = useState(false);
 
   const latestLoad = useRef(0);
+  const loading = useRef(false);
 
   const load = useCallback(async () => {
     const thisLoad = ++latestLoad.current;
+    loading.current = true;
     try {
       const response = await fetch('/api/stock');
       if (!response.ok) throw new Error(String(response.status));
@@ -61,6 +63,8 @@ export function StockPage() {
     } catch {
       if (thisLoad !== latestLoad.current) return;
       setLoadError(true);
+    } finally {
+      if (thisLoad === latestLoad.current) loading.current = false;
     }
   }, []);
 
@@ -68,12 +72,15 @@ export function StockPage() {
     void load();
   }, [load]);
 
-  const replaceItem = (changed: StockItem) =>
+  const replaceItem = (changed: StockItem) => {
     setItems(
       (current) =>
         current?.map((item) => (item.id === changed.id ? changed : item)) ??
         null,
     );
+    // A load still in flight may have read the old amount; a new load supersedes it.
+    if (loading.current) void load();
+  };
 
   return (
     <main className="stock">
