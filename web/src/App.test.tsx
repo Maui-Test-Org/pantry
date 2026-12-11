@@ -1,0 +1,78 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { App } from './App';
+
+function statusOf(label: string) {
+  const row = screen.getByText(label).closest('li')!;
+  return within(row).getByText(/^(Up|Down|Checking…)$/).textContent;
+}
+
+function mockHealth(body: object, status = 200) {
+  const fetchMock = vi.fn(async () => Response.json(body, { status }));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('status page', () => {
+  it('shows everything up when the API and database are up', async () => {
+    mockHealth({ api: 'up', database: 'up' });
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: 'Pantry' })).toBeTruthy();
+    expect(screen.getByText('Pantry is running.')).toBeTruthy();
+    await waitFor(() => expect(statusOf('Database')).toBe('Up'));
+    expect(statusOf('Web app')).toBe('Up');
+    expect(statusOf('API')).toBe('Up');
+  });
+
+  it('shows the database down when the API reports it down', async () => {
+    mockHealth({ api: 'up', database: 'down' }, 503);
+
+    render(<App />);
+
+    await waitFor(() => expect(statusOf('Database')).toBe('Down'));
+    expect(statusOf('API')).toBe('Up');
+  });
+
+  it('shows the API and database down when the API cannot be reached', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+
+    render(<App />);
+
+    await waitFor(() => expect(statusOf('API')).toBe('Down'));
+    expect(statusOf('Database')).toBe('Down');
+    expect(statusOf('Web app')).toBe('Up');
+  });
+
+  it('checks again when the button is pressed', async () => {
+    const fetchMock = mockHealth({ api: 'up', database: 'down' }, 503);
+    render(<App />);
+    await waitFor(() => expect(statusOf('Database')).toBe('Down'));
+
+    fetchMock.mockImplementation(async () =>
+      Response.json({ api: 'up', database: 'up' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+
+    await waitFor(() => expect(statusOf('Database')).toBe('Up'));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
