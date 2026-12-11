@@ -6,6 +6,11 @@ import {
   type FormEvent,
 } from 'react';
 import { Link } from 'react-router';
+import { Button, buttonClass } from './ui/Button';
+import { Field } from './ui/Field';
+import { PageHeader } from './ui/PageHeader';
+import { Sheet } from './ui/Sheet';
+import { Toast, type ToastMessage } from './ui/Toast';
 
 export interface StockItem {
   id: number;
@@ -15,6 +20,7 @@ export interface StockItem {
 }
 
 const UNIT_SUGGESTIONS = ['kg', 'g', 'L', 'ml', 'bottles', 'pieces', 'packs'];
+const USED_CHIPS = [1, 2, 5];
 
 // Matches the API's limits, so the browser stops most mistakes before they are sent.
 const MAX_AMOUNT = 1_000_000;
@@ -49,9 +55,16 @@ async function send(
   return data as StockItem;
 }
 
+function amountText(quantity: number | string, unit: string) {
+  return `${quantity} ${unit}`;
+}
+
 export function StockPage() {
   const [items, setItems] = useState<StockItem[] | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const latestLoad = useRef(0);
   const loading = useRef(false);
@@ -79,6 +92,9 @@ export function StockPage() {
     void load();
   }, [load]);
 
+  const notify = (text: string) => setToast({ id: Date.now(), text });
+  const clearToast = useCallback(() => setToast(null), []);
+
   const replaceItem = (changed: StockItem) => {
     setItems(
       (current) =>
@@ -89,243 +105,379 @@ export function StockPage() {
     if (loading.current) void load();
   };
 
+  const updating = items?.find((item) => item.id === updatingId);
+  const outOfStock = items?.filter((item) => item.quantity === 0).length ?? 0;
+
   return (
-    <main className="stock">
-      <nav>
-        <Link to="/status">Status</Link>
-      </nav>
-      <h1>Stock list</h1>
-      <AddItemForm onAdded={load} />
+    <div className="stock-page">
+      <PageHeader
+        title="Stock list"
+        subtitle={
+          items &&
+          items.length > 0 &&
+          `${items.length} ${items.length === 1 ? 'item' : 'items'}${
+            outOfStock ? `, ${outOfStock} out of stock` : ''
+          }`
+        }
+        actions={
+          items?.length !== 0 && (
+            <Button
+              variant="primary"
+              size="lg"
+              className="add-item-button"
+              onClick={() => setAdding(true)}
+            >
+              <span aria-hidden="true" className="btn-icon">
+                +
+              </span>
+              Add item
+            </Button>
+          )
+        }
+      />
       {loadError && items !== null && (
-        <p className="error" role="alert">
+        <p className="alert alert-danger" role="alert">
           Could not refresh the stock list. Reload the page to try again.
         </p>
       )}
       {items === null ? (
         loadError ? (
-          <p className="error" role="alert">
-            Could not load the stock list. Check the{' '}
-            <Link to="/status">status page</Link>.
-          </p>
+          <div className="alert alert-danger" role="alert">
+            <p>Could not load the stock list.</p>
+            <Link to="/status" className={buttonClass()}>
+              Check status
+            </Link>
+          </div>
         ) : (
-          <p>Loading stock…</p>
+          <ul className="stock-list" aria-busy="true">
+            <li className="visually-hidden">Loading stock…</li>
+            {[0, 1, 2].map((row) => (
+              <li key={row} className="stock-row skeleton" aria-hidden="true">
+                <span className="skeleton-bar" />
+                <span className="skeleton-bar skeleton-bar-short" />
+              </li>
+            ))}
+          </ul>
         )
       ) : items.length === 0 ? (
-        <p>No items yet. Add the first one above.</p>
+        <div className="empty-state">
+          <p className="empty-state-title">No items yet</p>
+          <p>Add what is in the stock room to start keeping track.</p>
+          <Button variant="primary" size="lg" onClick={() => setAdding(true)}>
+            Add your first item
+          </Button>
+        </div>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Amount</th>
-              <th scope="col">Unit</th>
-              <th scope="col">Change amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <StockRow key={item.id} item={item} onChanged={replaceItem} />
-            ))}
-          </tbody>
-        </table>
+        <ul className="stock-list">
+          {items.map((item) => (
+            <li key={item.id}>
+              <StockRow item={item} onOpen={() => setUpdatingId(item.id)} />
+            </li>
+          ))}
+        </ul>
       )}
-    </main>
+      {updating && (
+        <UpdateSheet
+          key={updating.id}
+          item={updating}
+          onClose={() => setUpdatingId(null)}
+          onChanged={(changed, message) => {
+            replaceItem(changed);
+            setUpdatingId(null);
+            notify(message);
+          }}
+        />
+      )}
+      {adding && (
+        <AddItemSheet
+          onClose={() => setAdding(false)}
+          onAdded={(added) => {
+            setAdding(false);
+            notify(`Added ${added.name}`);
+            return load();
+          }}
+        />
+      )}
+      <Toast message={toast} onDone={clearToast} />
+    </div>
   );
 }
 
-function AddItemForm({ onAdded }: { onAdded: () => Promise<void> }) {
+function StockRow({ item, onOpen }: { item: StockItem; onOpen: () => void }) {
+  const amountId = `stock-amount-${item.id}`;
+  const empty = item.quantity === 0;
+  return (
+    <button
+      type="button"
+      className="stock-row"
+      aria-label={`Update ${item.name}`}
+      aria-describedby={amountId}
+      onClick={onOpen}
+    >
+      <span className="stock-row-name">
+        {item.name}
+        {empty && <span className="badge badge-danger">Out of stock</span>}
+      </span>
+      <span
+        id={amountId}
+        className={empty ? 'stock-row-amount is-empty' : 'stock-row-amount'}
+      >
+        <span className="stock-row-quantity">{item.quantity}</span>{' '}
+        <span className="stock-row-unit">{item.unit}</span>
+      </span>
+      <svg className="stock-row-chevron" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m9 6 6 6-6 6" />
+      </svg>
+    </button>
+  );
+}
+
+type Mode = 'use' | 'set';
+
+function UpdateSheet({
+  item,
+  onClose,
+  onChanged,
+}: {
+  item: StockItem;
+  onClose: () => void;
+  onChanged: (item: StockItem, message: string) => void;
+}) {
+  const [mode, setMode] = useState<Mode>(item.quantity > 0 ? 'use' : 'set');
+  const [amount, setAmount] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  // State updates are not applied between two quick taps; the ref is.
+  const inFlight = useRef(false);
+
+  const edit = (next: string) => {
+    setAmount(next);
+    setError('');
+  };
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSaving(true);
+    setError('');
+    const value = Number(amount);
+    try {
+      const changed =
+        mode === 'use'
+          ? await send(`/api/stock/${item.id}/use`, 'POST', { amount: value })
+          : await send(`/api/stock/${item.id}`, 'PATCH', { quantity: value });
+      onChanged(
+        changed,
+        mode === 'use'
+          ? `Used ${amountText(value, item.unit)} of ${item.name}`
+          : `Set ${item.name} to ${amountText(value, item.unit)}`,
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  }
+
+  const hasAmount = amount !== '';
+  const confirmLabel = saving
+    ? 'Saving…'
+    : mode === 'use'
+      ? hasAmount
+        ? `Use ${amountText(amount, item.unit)}`
+        : 'Use'
+      : hasAmount
+        ? `Set to ${amountText(amount, item.unit)}`
+        : 'Set total';
+
+  return (
+    <Sheet
+      title={item.name}
+      description={
+        item.quantity > 0
+          ? `${amountText(item.quantity, item.unit)} in stock`
+          : 'Out of stock'
+      }
+      onClose={onClose}
+    >
+      <form className="sheet-form" onSubmit={submit}>
+        <fieldset className="segmented">
+          <legend className="visually-hidden">What to record</legend>
+          {(
+            [
+              ['use', 'Used'],
+              ['set', 'New total'],
+            ] as const
+          ).map(([value, label]) => (
+            <label key={value} className="segmented-option">
+              <input
+                type="radio"
+                name="mode"
+                value={value}
+                checked={mode === value}
+                onChange={() => {
+                  setMode(value);
+                  setError('');
+                }}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </fieldset>
+        <Field
+          label={
+            mode === 'use'
+              ? `Amount used (${item.unit})`
+              : `New total (${item.unit})`
+          }
+          type="number"
+          inputMode="decimal"
+          data-autofocus
+          value={amount}
+          onChange={(event) => edit(event.target.value)}
+          required
+          min={mode === 'use' ? STEP : 0}
+          max={MAX_AMOUNT}
+          step={STEP}
+          error={error}
+        />
+        {mode === 'use' && (
+          <div className="chips" role="group" aria-label="Quick amounts">
+            {USED_CHIPS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                className="chip"
+                aria-pressed={amount === String(chip)}
+                disabled={chip > item.quantity}
+                onClick={() => edit(String(chip))}
+              >
+                {amountText(chip, item.unit)}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="chip"
+              aria-pressed={hasAmount && Number(amount) === item.quantity}
+              disabled={item.quantity === 0}
+              onClick={() => edit(String(item.quantity))}
+            >
+              All
+            </button>
+          </div>
+        )}
+        <div className="sheet-actions">
+          <Button variant="ghost" size="lg" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            disabled={saving || !hasAmount}
+          >
+            {confirmLabel}
+          </Button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function AddItemSheet({
+  onClose,
+  onAdded,
+}: {
+  onClose: () => void;
+  onAdded: (item: StockItem) => Promise<void>;
+}) {
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [unit, setUnit] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  const edit = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError('');
+  };
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
     setError('');
+    let added: StockItem;
     try {
-      await send('/api/stock', 'POST', {
+      added = await send('/api/stock', 'POST', {
         name,
         quantity: Number(amount),
         unit,
       });
-      setName('');
-      setAmount('');
-      setUnit('');
-      await onAdded();
     } catch (err) {
       setError((err as Error).message);
-    } finally {
       setSaving(false);
+      return;
     }
+    await onAdded(added);
   }
 
   return (
-    <form className="add-item" onSubmit={submit}>
-      <h2>Add an item</h2>
-      <label>
-        Name
-        <input
+    <Sheet title="Add an item" onClose={onClose}>
+      <form className="sheet-form" onSubmit={submit}>
+        <Field
+          label="Name"
+          data-autofocus
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => edit(setName)(event.target.value)}
           required
           maxLength={100}
           pattern=".*\S.*"
+          autoComplete="off"
         />
-      </label>
-      <label>
-        Amount
-        <input
-          type="number"
-          value={amount}
-          onChange={(event) => setAmount(event.target.value)}
-          required
-          min={0}
-          max={MAX_AMOUNT}
-          step={STEP}
-        />
-      </label>
-      <label>
-        Unit
-        <input
-          value={unit}
-          onChange={(event) => setUnit(event.target.value)}
-          required
-          maxLength={100}
-          pattern=".*\S.*"
-          list="unit-suggestions"
-        />
-      </label>
-      <datalist id="unit-suggestions">
-        {UNIT_SUGGESTIONS.map((suggestion) => (
-          <option key={suggestion} value={suggestion} />
-        ))}
-      </datalist>
-      <button type="submit" disabled={saving}>
-        {saving ? 'Adding…' : 'Add item'}
-      </button>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-    </form>
-  );
-}
-
-function StockRow({
-  item,
-  onChanged,
-}: {
-  item: StockItem;
-  onChanged: (item: StockItem) => void;
-}) {
-  const [used, setUsed] = useState('');
-  const [total, setTotal] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-
-  async function change(
-    event: FormEvent,
-    request: () => Promise<StockItem>,
-    clear: () => void,
-  ) {
-    event.preventDefault();
-    setSaving(true);
-    setError('');
-    try {
-      onChanged(await request());
-      clear();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <tr>
-      <th scope="row">{item.name}</th>
-      <td className="amount">{item.quantity}</td>
-      <td>{item.unit}</td>
-      <td>
-        <div className="row-actions">
-          <form
-            onSubmit={(event) =>
-              change(
-                event,
-                () =>
-                  send(`/api/stock/${item.id}/use`, 'POST', {
-                    amount: Number(used),
-                  }),
-                () => setUsed(''),
-              )
-            }
-          >
-            <input
-              type="number"
-              aria-label={`Used amount of ${item.name}`}
-              placeholder="Used"
-              value={used}
-              onChange={(event) => {
-                setUsed(event.target.value);
-                setError('');
-              }}
-              required
-              min={STEP}
-              max={MAX_AMOUNT}
-              step={STEP}
-            />
-            <button
-              type="submit"
-              disabled={saving}
-              aria-label={`Subtract used amount from ${item.name}`}
-            >
-              Subtract
-            </button>
-          </form>
-          <form
-            onSubmit={(event) =>
-              change(
-                event,
-                () =>
-                  send(`/api/stock/${item.id}`, 'PATCH', {
-                    quantity: Number(total),
-                  }),
-                () => setTotal(''),
-              )
-            }
-          >
-            <input
-              type="number"
-              aria-label={`New total of ${item.name}`}
-              placeholder="New total"
-              value={total}
-              onChange={(event) => {
-                setTotal(event.target.value);
-                setError('');
-              }}
-              required
-              min={0}
-              max={MAX_AMOUNT}
-              step={STEP}
-            />
-            <button
-              type="submit"
-              disabled={saving}
-              aria-label={`Set total of ${item.name}`}
-            >
-              Set total
-            </button>
-          </form>
+        <div className="field-row">
+          <Field
+            label="Amount"
+            type="number"
+            inputMode="decimal"
+            value={amount}
+            onChange={(event) => edit(setAmount)(event.target.value)}
+            required
+            min={0}
+            max={MAX_AMOUNT}
+            step={STEP}
+          />
+          <Field
+            label="Unit"
+            value={unit}
+            onChange={(event) => edit(setUnit)(event.target.value)}
+            required
+            maxLength={100}
+            pattern=".*\S.*"
+            list="unit-suggestions"
+            autoComplete="off"
+          />
         </div>
+        <datalist id="unit-suggestions">
+          {UNIT_SUGGESTIONS.map((suggestion) => (
+            <option key={suggestion} value={suggestion} />
+          ))}
+        </datalist>
         {error && (
-          <p className="error" role="alert">
+          <p className="alert alert-danger" role="alert">
             {error}
           </p>
         )}
-      </td>
-    </tr>
+        <div className="sheet-actions">
+          <Button variant="ghost" size="lg" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" size="lg" disabled={saving}>
+            {saving ? 'Adding…' : 'Add'}
+          </Button>
+        </div>
+      </form>
+    </Sheet>
   );
 }
