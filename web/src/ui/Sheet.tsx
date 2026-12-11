@@ -18,6 +18,10 @@ function isOutside(dialog: HTMLDialogElement, event: Point) {
   );
 }
 
+function focusStart(element: HTMLDialogElement, title: HTMLElement | null) {
+  (element.querySelector<HTMLElement>('[data-autofocus]') ?? title)?.focus();
+}
+
 // A modal on the native <dialog>: a bottom sheet on phones, a centred dialog on wider screens.
 // Mount it to open it and unmount it to close it. It never closes itself: Escape and a tap
 // outside call onClose, and the parent decides, so it can keep the sheet open while saving.
@@ -50,9 +54,7 @@ export function Sheet({
     const opener = document.activeElement as HTMLElement | null;
     mounted.current = true;
     element.showModal();
-    (
-      element.querySelector<HTMLElement>('[data-autofocus]') ?? titleRef.current
-    )?.focus();
+    focusStart(element, titleRef.current);
     return () => {
       mounted.current = false;
       element.close();
@@ -79,7 +81,11 @@ export function Sheet({
       onClose={() => {
         const element = dialog.current;
         if (!mounted.current || !element || element.open) return;
+        // The sheet is still on screen, so reopening must not replay the entry animation. The
+        // attribute stays until the sheet unmounts: removing it would start the animation again.
+        element.dataset.reopened = '';
         element.showModal();
+        focusStart(element, titleRef.current);
         onClose();
       }}
       onPointerDown={(event) => {

@@ -556,6 +556,27 @@ describe('stock page', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('reopens without the entry animation and puts focus back on the amount box', async () => {
+    mockApi({
+      'GET /api/stock': [[[flour]]],
+      'PATCH /api/stock/1': [new Promise<Reply>(() => {})],
+    });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+
+    openItem('Flour');
+    fireEvent.click(screen.getByRole('radio', { name: 'New total' }));
+    typeAmount('25');
+    fireEvent.click(screen.getByRole('button', { name: 'Set to 25 kg' }));
+    // Chrome closes the dialog on Escape during the save, then the sheet reopens it.
+    (sheet() as HTMLDialogElement).close();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(sheet().hasAttribute('open')).toBe(true);
+    expect(sheet().dataset.reopened).toBe('');
+    expect(document.activeElement).toBe(amountBox());
+  });
+
   it('closes on a tap outside only when it starts and ends outside the sheet', async () => {
     mockApi({ 'GET /api/stock': [[[flour]]] });
     renderPage();
