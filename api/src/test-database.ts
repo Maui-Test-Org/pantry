@@ -10,8 +10,7 @@ declare module 'vitest' {
 
 const TEST_DATABASE = 'pantry_test';
 
-// Vitest global setup: the API tests write rows, so they get a database of their own on the
-// same server as DATABASE_URL (or the Postgres from `docker compose up -d db`), never pantry.
+// The API tests write rows, so they get a database of their own, never pantry.
 export default async function setup(project: TestProject) {
   const serverUrl =
     process.env.DATABASE_URL ??

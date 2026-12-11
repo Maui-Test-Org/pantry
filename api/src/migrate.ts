@@ -7,8 +7,6 @@ const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
 // Any fixed number works, as long as nothing else in this database takes the same advisory lock.
 const MIGRATION_LOCK = 7_340_001;
 
-// Applies every api/migrations/*.sql file not yet recorded in schema_migrations, in file name
-// order, each in its own transaction. Returns the names of the files it applied.
 export async function migrate(databaseUrl: string): Promise<string[]> {
   const client = new pg.Client({
     connectionString: databaseUrl,
