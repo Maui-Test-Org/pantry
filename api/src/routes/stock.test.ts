@@ -214,7 +214,11 @@ describe('POST /api/stock/:id/use', () => {
     });
 
     expect(response.statusCode).toBe(409);
-    expect(response.json().message).toBe('Only 2 kg left');
+    expect(response.json()).toEqual({
+      statusCode: 409,
+      error: 'Conflict',
+      message: 'Only 2 kg left',
+    });
     expect(await quantityInDatabase(1)).toBe('2.000');
   });
 

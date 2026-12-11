@@ -1,3 +1,4 @@
+import { STATUS_CODES } from 'node:http';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import type pg from 'pg';
 
@@ -29,9 +30,7 @@ function hasAtMostThreeDecimals(value: number) {
 }
 
 function sendError(reply: FastifyReply, statusCode: number, message: string) {
-  const error = { 400: 'Bad Request', 404: 'Not Found', 409: 'Conflict' }[
-    statusCode
-  ];
+  const error = STATUS_CODES[statusCode];
   return reply.code(statusCode).send({ statusCode, error, message });
 }
 
