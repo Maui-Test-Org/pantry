@@ -41,6 +41,18 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
   app,
   { pool },
 ) => {
+  // Fastify's validator coerces types, which would turn {"quantity": null} into 0 and wipe the
+  // stock, so amounts must arrive as JSON numbers.
+  app.addHook('preValidation', async (request, reply) => {
+    const body = request.body as Record<string, unknown> | null;
+    for (const field of ['quantity', 'amount']) {
+      const value = body?.[field];
+      if (value !== undefined && typeof value !== 'number') {
+        return sendError(reply, 400, `${field} must be a number`);
+      }
+    }
+  });
+
   app.get('/api/stock', async () => {
     const { rows } = await pool.query<StockItem>(
       `SELECT ${COLUMNS} FROM stock_items ORDER BY lower(name), id`,

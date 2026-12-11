@@ -82,7 +82,8 @@ describe('POST /api/stock', () => {
     ['a blank unit', { name: 'Flour', quantity: 1, unit: '' }],
     ['a missing quantity', { name: 'Flour', unit: 'kg' }],
     ['a negative quantity', { name: 'Flour', quantity: -1, unit: 'kg' }],
-    ['a quantity of text', { name: 'Flour', quantity: 'lots', unit: 'kg' }],
+    ['a quantity of text', { name: 'Flour', quantity: '2', unit: 'kg' }],
+    ['a null quantity', { name: 'Flour', quantity: null, unit: 'kg' }],
     ['more than 3 decimals', { name: 'Flour', quantity: 1.2345, unit: 'kg' }],
     ['an absurd quantity', { name: 'Flour', quantity: 1e12, unit: 'kg' }],
   ])('refuses %s with a 400', async (_, body) => {
@@ -154,6 +155,7 @@ describe('PATCH /api/stock/:id', () => {
 
   it.each([
     ['a negative total', { quantity: -0.5 }],
+    ['a null total', { quantity: null }],
     ['more than 3 decimals', { quantity: 0.0001 }],
   ])('refuses %s with a 400', async (_, body) => {
     await addItem({ name: 'Flour', quantity: 2, unit: 'kg' });
