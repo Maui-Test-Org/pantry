@@ -7,16 +7,30 @@ interface StockItem {
   name: string;
   quantity: number;
   unit: string;
+  reorderLevel: number | null;
+  low: boolean;
 }
 
+// An item at 0 is out of stock, which has its own mark, so it is not also Low. This is the only
+// place the rule is written.
+const LOW =
+  'quantity > 0 AND reorder_level IS NOT NULL AND quantity <= reorder_level';
+
 // pg returns numeric as a string; a numeric(12,3) cast to float8 comes back as a JS number.
-const COLUMNS = 'id, name, quantity::float8 AS quantity, unit';
+const COLUMNS = `id, name, quantity::float8 AS quantity, unit,
+  reorder_level::float8 AS "reorderLevel", (${LOW}) AS low`;
 
 // Far above any real stock room, and well inside numeric(12,3).
 const MAX_AMOUNT = 1_000_000;
 
 const text = { type: 'string', maxLength: 100, pattern: '\\S' } as const;
 const quantity = { type: 'number', minimum: 0, maximum: MAX_AMOUNT } as const;
+// null clears the reorder level; an absent key leaves it as it is.
+const reorderLevel = {
+  type: ['number', 'null'],
+  minimum: 0,
+  maximum: MAX_AMOUNT,
+} as const;
 const idParams = {
   type: 'object',
   required: ['id'],
@@ -50,6 +64,10 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
         return sendError(reply, 400, `${field} must be a number`);
       }
     }
+    const level = body?.reorderLevel;
+    if (level !== undefined && level !== null && typeof level !== 'number') {
+      return sendError(reply, 400, 'reorderLevel must be a number or null');
+    }
   });
 
   app.get('/api/stock', async () => {
@@ -59,28 +77,54 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
     return rows;
   });
 
-  app.post<{ Body: { name: string; quantity: number; unit: string } }>(
+  app.get('/api/shopping-list', async () => {
+    const { rows } = await pool.query<StockItem>(
+      `SELECT ${COLUMNS} FROM stock_items
+       WHERE quantity = 0 OR (${LOW})
+       ORDER BY (quantity = 0) DESC, lower(name), id`,
+    );
+    return rows;
+  });
+
+  app.post<{
+    Body: {
+      name: string;
+      quantity: number;
+      unit: string;
+      reorderLevel?: number | null;
+    };
+  }>(
     '/api/stock',
     {
       schema: {
         body: {
           type: 'object',
           required: ['name', 'quantity', 'unit'],
-          properties: { name: text, quantity, unit: text },
+          properties: {
+            name: text,
+            quantity,
+            unit: text,
+            reorderLevel,
+          },
         },
       },
     },
     async (request, reply) => {
       const name = request.body.name.trim();
       const unit = request.body.unit.trim();
+      const level = request.body.reorderLevel ?? null;
       if (!hasAtMostThreeDecimals(request.body.quantity)) {
+        return sendError(reply, 400, TOO_PRECISE);
+      }
+      if (level !== null && !hasAtMostThreeDecimals(level)) {
         return sendError(reply, 400, TOO_PRECISE);
       }
       try {
         const { rows } = await pool.query<StockItem>(
-          `INSERT INTO stock_items (name, quantity, unit) VALUES ($1, $2, $3)
+          `INSERT INTO stock_items (name, quantity, unit, reorder_level)
+           VALUES ($1, $2, $3, $4)
            RETURNING ${COLUMNS}`,
-          [name, request.body.quantity, unit],
+          [name, request.body.quantity, unit, level],
         );
         return reply.code(201).send(rows[0]);
       } catch (err) {
@@ -92,26 +136,52 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
     },
   );
 
-  app.patch<{ Params: { id: number }; Body: { quantity: number } }>(
+  // A key that is not sent is left as it is, so changing the level never changes the amount.
+  app.patch<{
+    Params: { id: number };
+    Body: { quantity?: number; reorderLevel?: number | null };
+  }>(
     '/api/stock/:id',
     {
       schema: {
         params: idParams,
         body: {
           type: 'object',
-          required: ['quantity'],
-          properties: { quantity },
+          minProperties: 1,
+          properties: { quantity, reorderLevel },
         },
       },
     },
     async (request, reply) => {
-      if (!hasAtMostThreeDecimals(request.body.quantity)) {
+      const body = request.body;
+      if (
+        body.quantity !== undefined &&
+        !hasAtMostThreeDecimals(body.quantity)
+      ) {
         return sendError(reply, 400, TOO_PRECISE);
       }
+      if (
+        typeof body.reorderLevel === 'number' &&
+        !hasAtMostThreeDecimals(body.reorderLevel)
+      ) {
+        return sendError(reply, 400, TOO_PRECISE);
+      }
+      const hasQuantity = body.quantity !== undefined;
+      const hasLevel = body.reorderLevel !== undefined;
       const { rows } = await pool.query<StockItem>(
-        `UPDATE stock_items SET quantity = $1, updated_at = now() WHERE id = $2
+        `UPDATE stock_items SET
+           quantity = CASE WHEN $1::boolean THEN $2::numeric ELSE quantity END,
+           reorder_level = CASE WHEN $3::boolean THEN $4::numeric ELSE reorder_level END,
+           updated_at = now()
+         WHERE id = $5
          RETURNING ${COLUMNS}`,
-        [request.body.quantity, request.params.id],
+        [
+          hasQuantity,
+          body.quantity ?? null,
+          hasLevel,
+          body.reorderLevel ?? null,
+          request.params.id,
+        ],
       );
       if (rows.length === 0) return sendError(reply, 404, 'No such item');
       return rows[0];

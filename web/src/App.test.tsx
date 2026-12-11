@@ -13,7 +13,11 @@ function mockApi() {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) =>
-      Response.json(url === '/api/stock' ? [] : { api: 'up', database: 'up' }),
+      Response.json(
+        url === '/api/stock' || url === '/api/shopping-list'
+          ? []
+          : { api: 'up', database: 'up' },
+      ),
     ),
   );
 }
@@ -59,6 +63,24 @@ describe('pages', () => {
     expect(
       await screen.findByRole('heading', { name: 'Stock list' }),
     ).toBeTruthy();
+  });
+
+  it('opens the shopping list from the app nav, between Stock and Status', async () => {
+    renderAt('/');
+    const links = within(nav())
+      .getAllByRole('link')
+      .map((link) => link.textContent);
+    expect(links).toEqual(['Stock', 'Shopping list', 'Status']);
+
+    fireEvent.click(within(nav()).getByRole('link', { name: 'Shopping list' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Shopping list' }),
+    ).toBeTruthy();
+    expect(
+      within(nav())
+        .getByRole('link', { name: 'Shopping list' })
+        .getAttribute('aria-current'),
+    ).toBe('page');
   });
 
   it('shows the status page at /status inside the app shell', () => {

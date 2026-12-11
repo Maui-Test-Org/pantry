@@ -4,23 +4,25 @@ Pantry keeps track of what is in each kitchen's stock room, so the restaurant gr
 place to check stock instead of a shared spreadsheet.
 
 It is a web app that staff open in a browser, with a small API behind it that keeps the stock in
-a PostgreSQL database. It has two pages:
+a PostgreSQL database. It has three pages:
 
 - **The stock list** (the page Pantry opens on): every item in the stock room, with how much is
   left and its unit, sorted by name.
+- **The shopping list**: only the items that need ordering, out of stock first.
 - **The status page** (<http://localhost:5173/status>, or **Status** at the top right of every
   page): shows whether the web app, the API and the database are up.
 
-**Stock** and **Status** at the top of every page switch between them. Pantry is made for phones
+**Stock**, **Shopping list** and **Status** at the top of every page switch between them. Pantry is made for phones
 as much as for laptops.
 
 ## Use the stock list
 
 Each item is one row: its name on the left, how much is left and its unit on the right. An item
-with none left is marked **Out of stock**.
+with none left is marked **Out of stock**. An item at or below its reorder level is marked **Low**.
 
 - **Add an item**: press **Add item** (at the bottom of the screen on a phone, at the top right on
-  a laptop). Fill in **Name**, **Amount** and **Unit** and press **Add**. The amount can have
+  a laptop). Fill in **Name**, **Amount** and **Unit**, and **Reorder at** if you want one, then
+  press **Add**. The amount can have
   decimals, like `2.5`. For the unit, type your own or pick a suggestion (kg, g, L, ml, bottles,
   pieces, packs). Each name can be on the list only once: `Flour` and `flour` count as the same
   item; if it is already there, Pantry says so and keeps what you typed.
@@ -31,6 +33,20 @@ with none left is marked **Out of stock**.
   how much is left (for example "Only 2 kg left"), so the amount never goes below zero.
 - **After a delivery or a stock count**: tap the item, choose **New total**, type the new amount
   and press **Set to ...**. An item that is out of stock opens on **New total**.
+- **Reorder levels**: a reorder level is how low an item can get before you order more, for
+  example `5` kg for flour. It is optional: an item without one is never marked Low. To set or
+  change it on an item you already have, tap the item, choose **Reorder at**, type the level and
+  press **Mark Low at ...**. The amount does not change. To remove it, choose **Reorder at** and
+  press **Remove reorder level**. Using stock down to the level marks the item **Low** straight
+  away; setting a new total above the level clears it. Out of stock is shown as **Out of stock**
+  rather than **Low**.
+
+## Use the shopping list
+
+The **Shopping list** page shows only what needs ordering: every item that is **Out of stock** or
+**Low**. Out-of-stock items come first, each group sorted by name. For each item it shows how much
+is left and its reorder level. When nothing needs ordering it says **Nothing to order**. The page
+only reads the list: to change an amount or a level, go back to the **Stock** page.
 
 Press **Cancel**, tap outside the box or press `Esc` to close it without changing anything. While
 Pantry is saving a change, the box stays open until the save finishes.
