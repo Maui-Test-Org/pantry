@@ -5,7 +5,7 @@ export interface ToastMessage {
   text: string;
 }
 
-const SHOWN_FOR_MS = 4000;
+const SHOWN_FOR_MS = 3000;
 
 // The live region stays in the page so screen readers hear each new message.
 export function Toast({
