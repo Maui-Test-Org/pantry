@@ -737,7 +737,7 @@ button.stock-row:focus-visible {
 
 /* Segmented toggle and chips */
 
-.segmented-3 {
+.segmented.segmented-3 {
   grid-template-columns: repeat(3, 1fr);
 }
 
@@ -877,6 +877,8 @@ button.stock-row:focus-visible {
   .app-nav-link {
     flex: 1;
     justify-content: center;
+    padding: 0 var(--space-2);
+    white-space: nowrap;
   }
 
   .stock-page {
