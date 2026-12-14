@@ -41,6 +41,14 @@ with none left is marked **Out of stock**. An item at or below its reorder level
   away; setting a new total above the level clears it. Out of stock is shown as **Out of stock**
   rather than **Low**.
 
+### Item photos
+
+On staging, choose **Add photo (optional)** when adding stock. To add or replace a photo later,
+open the item and press **Add photo** or **Replace photo**. Choose an existing picture or press **Take photo** on your phone.
+Use **Remove selected photo** to finish adding an item without the picture. Selecting a replacement saves it immediately without changing stock.
+Only a small JPEG is kept, not the original. Photos appear beside items on both lists.
+Anyone who can open staging can see and change them through Pantry. Use test photos only.
+
 ## Use the shopping list
 
 The **Shopping list** page shows only what needs ordering: every item that is **Out of stock** or
@@ -215,7 +223,7 @@ active lock. Existing secret versions are retained.
 
 ### One-time setup
 
-These steps were done once for the project. Do them again only if the staging project changes.
+Check these steps before the first deployment, including steps 6 and 7 when upgrading to photos.
 A person does each one; never paste a password into a chat, a file or the repository.
 
 1. Give the Cloud Run runtime account `pantry-staging-run@maui-test-517710.iam.gserviceaccount.com`
@@ -232,24 +240,20 @@ A person does each one; never paste a password into a chat, a file or the reposi
    Cloud Run in the project (for example **Editor** plus **Cloud Run Admin**). Cloud Run Admin is
    what lets the script open the services to anyone with the address.
 
+6. Before deploying this version, create `<project-id>-pantry-photos` in Cloud Storage in the
+   same region as Pantry. Turn on **Public access prevention** and **Uniform access**. Grant
+   **Storage Object User** on this bucket to the API account from step 1. Remove the bucket’s
+   default legacy grants so this is its only direct grant. Review inherited project access separately.
+7. At project level, have an administrator grant the deployer `storage.buckets.get` and
+   `storage.buckets.getIamPolicy` for this bucket using a conditional metadata-only role.
+   The deploy script checks the bucket before building and stops if it cannot confirm these
+   settings. It supplies `PHOTO_BUCKET` to the API automatically.
+
 ## For developers
 
 Read [AGENTS.md](AGENTS.md): how the code is laid out, every command, and the rules for working
 on this repository.
 
-### Item photos
-
-On staging, choose **Add photo (optional)** when adding stock. To add or replace a photo later,
-open the item and press **Add photo** or **Replace photo**. Choose an existing picture or press **Take photo** on your phone.
-Use **Remove selected photo** to finish adding an item without the picture. Selecting a replacement saves it immediately without changing stock.
-Only a small JPEG is kept, not the original. Photos appear beside items on both lists.
-Anyone who can open staging can see and change them through Pantry. Use test photos only.
-
-The API uses Google Cloud Storage, not the database, for images.
-Give the deployer permission to read bucket settings and IAM policy (`storage.buckets.get` and `storage.buckets.getIamPolicy`). For a new staging project,
-create a bucket named `<project-id>-pantry-photos` in the same region, enforce public access
-prevention and uniform bucket-level access, and grant **Storage Object User** on that bucket
-only to the API runtime account. Remove default legacy bucket grants. Check inherited project
-access separately. The deploy script sets `PHOTO_BUCKET` automatically. For local Node development,
+For local Node development,
 use a separate private test bucket with application default credentials and set `PHOTO_BUCKET`
 in `.env`. Without it, stock works normally but saving photos is unavailable.

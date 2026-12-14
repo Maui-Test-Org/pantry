@@ -1043,7 +1043,8 @@ it('only shows a thumbnail for stock with a photo and offers replacement', async
   mockApi({ 'GET /api/stock': [[[{ ...flour, photoId: 'abc' }, oil]]] });
   renderPage();
   fireEvent.click(await screen.findByText('Flour'));
-  expect(document.querySelectorAll('.item-photo')).toHaveLength(1);
+  expect(rowOf('Flour').querySelector('.item-photo')).toBeTruthy();
+  expect(rowOf('Olive oil').querySelector('.item-photo')).toBeNull();
   expect(screen.getByRole('button', { name: 'Replace photo' })).toBeTruthy();
 });
 
@@ -1118,4 +1119,36 @@ it('can drop an optional photo after storage failure without retyping the item',
     unit: oil.unit,
     reorderLevel: null,
   });
+});
+it('shows failed photo uploads separately from amount validation', async () => {
+  mockPhoto();
+  mockApi({
+    'GET /api/stock': [[[flour]]],
+    'PUT /api/stock/1/photo': [[{}, 503]],
+  });
+  renderPage();
+  await screen.findByText('Flour');
+  openItem('Flour');
+  typeAmount('1');
+  pickPhoto();
+  await within(sheet()).findByRole('alert');
+  expect(amountBox().getAttribute('aria-invalid')).not.toBe('true');
+  typeAmount('2');
+  expect(within(sheet()).getByRole('alert').textContent).toContain(
+    'Photo storage',
+  );
+});
+it('shows the saved photo in the open item even without an amount edit', async () => {
+  mockPhoto();
+  mockApi({
+    'GET /api/stock': [[[flour]]],
+    'PUT /api/stock/1/photo': [[{ ...flour, photoId: 'new' }]],
+  });
+  renderPage();
+  await screen.findByText('Flour');
+  openItem('Flour');
+  pickPhoto();
+  await waitFor(() =>
+    expect(sheet().querySelector('.item-photo')).toBeTruthy(),
+  );
 });

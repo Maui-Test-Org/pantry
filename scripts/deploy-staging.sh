@@ -33,15 +33,15 @@ PROJECT_NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNum
 gcloud storage buckets describe "gs://${PHOTO_BUCKET}" --raw --format=json | python3 -c '
 import json, sys
 bucket = json.load(sys.stdin)
-iam = bucket["iamConfiguration"]
-if (str(bucket["projectNumber"]) != sys.argv[1] or
+iam = bucket.get("iamConfiguration", {})
+if (str(bucket.get("projectNumber")) != sys.argv[1] or
     iam.get("publicAccessPrevention") != "enforced" or
     not iam.get("uniformBucketLevelAccess", {}).get("enabled")):
     sys.exit("Check the photo bucket project and privacy settings in README.md before deploying.")
 ' "$PROJECT_NUMBER"
 gcloud storage buckets get-iam-policy "gs://${PHOTO_BUCKET}" --format=json | python3 -c '
 import json, sys
-bindings = json.load(sys.stdin)["bindings"]
+bindings = json.load(sys.stdin).get("bindings", [])
 if bindings != [{"role": "roles/storage.objectUser", "members": ["serviceAccount:" + sys.argv[1]]}]:
     sys.exit("Grant only the API runtime Storage Object User on the photo bucket. See README.md.")
 ' "$RUN_SERVICE_ACCOUNT"

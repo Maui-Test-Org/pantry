@@ -319,6 +319,7 @@ function UpdateSheet({
   onClose: () => void;
   onChanged: (item: StockItem, message: string, keepOpen: boolean) => void;
 }) {
+  const [photoError, setPhotoError] = useState('');
   const [mode, setMode] = useState<Mode>(item.quantity > 0 ? 'use' : 'set');
   const [amount, setAmount] = useState('');
   // Errors wait until the box is left or Enter is pressed, so typing "0.5" never flashes one.
@@ -352,15 +353,16 @@ function UpdateSheet({
   async function save(
     request: () => Promise<StockItem>,
     message: string,
-    keepOpen = false,
+    action: 'stock' | 'photo' = 'stock',
   ): Promise<void> {
     inFlight.current = true;
     setSaving(true);
-    setError('');
+    const report = action === 'photo' ? setPhotoError : setError;
+    report('');
     try {
-      onChanged(await request(), message, keepOpen);
+      onChanged(await request(), message, action === 'photo');
     } catch (err) {
-      setError((err as Error).message);
+      report((err as Error).message);
     } finally {
       inFlight.current = false;
       setSaving(false);
@@ -428,6 +430,7 @@ function UpdateSheet({
       returnFocus={() => document.getElementById(rowId(item.id))}
     >
       <form className="sheet-form" onSubmit={submit} noValidate>
+        <ItemPhoto item={item} />
         <PhotoPicker
           disabled={saving}
           label={item.photoId ? 'Replace photo' : 'Add photo'}
@@ -439,10 +442,15 @@ function UpdateSheet({
                     photo: await encodePhoto(file),
                   }),
                 `Photo saved for ${item.name}`,
-                amount !== '',
+                'photo',
               );
           }}
         />
+        {photoError && (
+          <p className="alert alert-danger" role="alert">
+            {photoError}
+          </p>
+        )}
         <fieldset className="segmented segmented-3" disabled={saving}>
           <legend className="visually-hidden">What to record</legend>
           {(
