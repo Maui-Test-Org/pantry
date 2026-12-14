@@ -17,7 +17,9 @@ class RotationTest(unittest.TestCase):
         traffic.assert_called_once_with('pantry-api-r1')
         sql, secret, restart = run.call_args_list
         for call in run.call_args_list:
-            self.assertNotIn(sample, str(call.args))
+            for argument in call.args[0]:
+                self.assertNotIn(sample, argument)
+            self.assertNotIn(sample, call.kwargs['env'].values())
             self.assertTrue(call.kwargs['check'])
         self.assertIn('--flags-file=/dev/stdin', sql.args[0])
         self.assertEqual(json.loads(sql.kwargs['input']), {'--password': sample})
@@ -55,6 +57,19 @@ class RotationTest(unittest.TestCase):
         staging.check_traffic()
         with self.assertRaises(SystemExit):
             staging.check_traffic('new')
+        cloud.return_value = cloud.return_value.replace(b'true', b'false')
+        with self.assertRaises(SystemExit):
+            staging.check_traffic('old')
+
+    @patch('rotate_staging.check_traffic')
+    @patch('rotate_staging.cloud')
+    @patch('getpass.getpass', return_value='dummy')
+    def test_failure_keeps_lock_and_names_step(self, prompt, cloud, traffic):
+        failure = subprocess.CalledProcessError(1, ['gcloud', 'sql', 'users', 'set-password'])
+        cloud.side_effect = [b'{"etag":"old"}', None, failure]
+        with self.assertRaisesRegex(SystemExit, 'sql users set-password failed'):
+            staging.main()
+        self.assertEqual(cloud.call_count, 3)
 
     @patch('rotate_staging.check_traffic')
     @patch('rotate_staging.apply_rotation')
