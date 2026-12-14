@@ -154,7 +154,7 @@ Both services scale to zero when nobody uses them and are as small as Cloud Run 
 
 ### How to open staging
 
-Open **<to be filled after first deploy>** on a phone or a laptop. The stock list is the first
+Open **https://pantry-web-6onowxiqma-et.a.run.app** on a phone or a laptop. The stock list is the first
 page. The status page, at `/status` on the same address, shows whether the web app, the API and
 the database are **Up**.
 
@@ -192,8 +192,13 @@ A person does each one; never paste a password into a chat, a file or the reposi
 2. Create the database user `pantry` on the `pantry-staging` instance, with a password you choose.
 3. Create a Secret Manager secret named `pantry-staging-db-password` and put that password in it
    as its value. Cloud Run reads it from there, so it never goes in the code or the command line.
-4. Make sure the person who runs the deploy script can use Cloud Build and Artifact Registry in
-   the project.
+4. Give the project's default compute account
+   `575225359910-compute@developer.gserviceaccount.com` the **Cloud Build Service Account** role
+   (`roles/cloudbuild.builds.builder`). Cloud Build runs as that account, and without it every
+   build fails because it cannot read the uploaded code.
+5. Make sure the person who runs the deploy script can use Cloud Build, Artifact Registry and
+   Cloud Run in the project (for example **Editor** plus **Cloud Run Admin**). Cloud Run Admin is
+   what lets the script open the services to anyone with the address.
 
 ## For developers
 
