@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { thumbnail, type Photos } from '../photos.js';
 import { STATUS_CODES } from 'node:http';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import type pg from 'pg';
@@ -9,6 +11,7 @@ interface StockItem {
   unit: string;
   reorderLevel: number | null;
   low: boolean;
+  photoId: string | null;
 }
 
 // An item at 0 is out of stock, which has its own mark, so it is not also Low. This is the only
@@ -18,7 +21,7 @@ const LOW =
 
 // pg returns numeric as a string; a numeric(12,3) cast to float8 comes back as a JS number.
 const COLUMNS = `id, name, quantity::float8 AS quantity, unit,
-  reorder_level::float8 AS "reorderLevel", (${LOW}) AS low`;
+  reorder_level::float8 AS "reorderLevel", (${LOW}) AS low, photo_id AS "photoId"`;
 
 // Far above any real stock room, and well inside numeric(12,3).
 const MAX_AMOUNT = 1_000_000;
@@ -50,10 +53,10 @@ function sendError(reply: FastifyReply, statusCode: number, message: string) {
 
 const TOO_PRECISE = 'Amounts can have at most 3 decimal places';
 
-export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
-  app,
-  { pool },
-) => {
+export const stockRoutes: FastifyPluginAsync<{
+  pool: pg.Pool;
+  photos?: Photos;
+}> = async (app, { pool, photos }) => {
   // Fastify's validator coerces types, which would turn {"quantity": null} into 0 and wipe the
   // stock, so amounts must arrive as JSON numbers.
   app.addHook('preValidation', async (request, reply) => {
@@ -86,12 +89,79 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
     return rows;
   });
 
+  const photo = { type: 'string', minLength: 1, maxLength: 700000 } as const;
+  async function store(encoded: string, reply: FastifyReply) {
+    if (!photos) {
+      sendError(reply, 503, 'Photos unavailable');
+      return null;
+    }
+    const data = await thumbnail(encoded);
+    if (!data) {
+      sendError(reply, 400, 'Choose a valid photo');
+      return null;
+    }
+    const id = randomUUID();
+    await photos.put(id, data);
+    return id;
+  }
+  async function discard(id: string) {
+    try {
+      await photos?.remove(id);
+    } catch {
+      app.log.warn({ id }, 'Could not remove unused photo');
+    }
+  }
+  app.get<{ Params: { id: number } }>(
+    '/api/stock/:id/photo',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      const { rows } = await pool.query(
+        'SELECT photo_id FROM stock_items WHERE id=$1',
+        [request.params.id],
+      );
+      if (!rows[0]?.photo_id) return sendError(reply, 404, 'No photo');
+      if (!photos) return sendError(reply, 503, 'Photos unavailable');
+      const data = await photos.get(rows[0].photo_id);
+      return reply
+        .type('image/jpeg')
+        .header('Cache-Control', 'private, no-store')
+        .send(data);
+    },
+  );
+  app.put<{ Params: { id: number }; Body: { photo: string } }>(
+    '/api/stock/:id/photo',
+    {
+      schema: {
+        params: idParams,
+        body: { type: 'object', required: ['photo'], properties: { photo } },
+      },
+    },
+    async (request, reply) => {
+      const id = await store(request.body.photo, reply);
+      if (!id) return reply;
+      // Lock before reading the old key so simultaneous replacements retire the right file.
+      const { rows } = await pool.query(
+        `WITH old AS (SELECT id,photo_id FROM stock_items WHERE id=$1 FOR UPDATE),
+      changed AS (UPDATE stock_items SET photo_id=$2,updated_at=now() WHERE id IN (SELECT id FROM old) RETURNING ${COLUMNS})
+      SELECT changed.*,old.photo_id AS previous FROM changed JOIN old USING(id)`,
+        [request.params.id, id],
+      );
+      if (!rows.length) {
+        await discard(id);
+        return sendError(reply, 404, 'No such item');
+      }
+      const { previous, ...item } = rows[0];
+      if (previous) await discard(previous);
+      return item;
+    },
+  );
   app.post<{
     Body: {
       name: string;
       quantity: number;
       unit: string;
       reorderLevel?: number | null;
+      photo?: string;
     };
   }>(
     '/api/stock',
@@ -105,6 +175,7 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
             quantity,
             unit: text,
             reorderLevel,
+            photo,
           },
         },
       },
@@ -119,16 +190,22 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
       if (level !== null && !hasAtMostThreeDecimals(level)) {
         return sendError(reply, 400, TOO_PRECISE);
       }
+      const photoId =
+        request.body.photo === undefined
+          ? null
+          : await store(request.body.photo, reply);
+      if (request.body.photo !== undefined && !photoId) return reply;
       try {
         const { rows } = await pool.query<StockItem>(
-          `INSERT INTO stock_items (name, quantity, unit, reorder_level)
-           VALUES ($1, $2, $3, $4)
+          `INSERT INTO stock_items (name, quantity, unit, reorder_level, photo_id)
+           VALUES ($1, $2, $3, $4, $5)
            RETURNING ${COLUMNS}`,
-          [name, request.body.quantity, unit, level],
+          [name, request.body.quantity, unit, level, photoId],
         );
         return reply.code(201).send(rows[0]);
       } catch (err) {
         if ((err as { code?: string }).code === '23505') {
+          if (photoId) await discard(photoId);
           return sendError(reply, 409, `${name} is already on the stock list`);
         }
         throw err;

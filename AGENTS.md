@@ -190,3 +190,10 @@ user needs permission to create databases, which the `pantry` user in Compose an
   and keep the real value out of git (`.env` is ignored).
 - Keep it small: no features or abstractions beyond what the ticket asks for, and comments only
   where the code cannot say why.
+
+## Item photos
+
+`api/migrations/003_item_photo.sql` adds nullable `stock_items.photo_id` (UUID). The API stores
+only resized JPEGs in the private `PHOTO_BUCKET` using application default credentials. See README
+for setup. Tests inject an in-memory photo store. POST stock accepts an optional base64 JPEG;
+PUT and GET `/api/stock/:id/photo` replace and serve it. Both list pages use `ui/ItemPhoto.tsx`.

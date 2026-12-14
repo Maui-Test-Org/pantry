@@ -41,7 +41,7 @@ gcloud run deploy pantry-api --project "$PROJECT" --region "$REGION" \
   --image "$API_IMAGE" \
   --service-account "$RUN_SERVICE_ACCOUNT" \
   --add-cloudsql-instances "$CONNECTION_NAME" \
-  --set-env-vars "DATABASE_URL=postgres://${DB_USER}@/${DB_NAME}?host=/cloudsql/${CONNECTION_NAME}" \
+  --set-env-vars "PHOTO_BUCKET=${PROJECT}-pantry-photos,DATABASE_URL=postgres://${DB_USER}@/${DB_NAME}?host=/cloudsql/${CONNECTION_NAME}" \
   --set-secrets "PGPASSWORD=${DB_PASSWORD_SECRET}:latest" \
   --allow-unauthenticated \
   --min-instances 0 \

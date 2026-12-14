@@ -1037,3 +1037,11 @@ describe('reorder levels', () => {
     ).toBeNull();
   });
 });
+
+it('only shows a thumbnail for stock with a photo and offers replacement', async () => {
+  mockApi({ 'GET /api/stock': [[[{ ...flour, photoId: 'abc' }, oil]]] });
+  renderPage();
+  fireEvent.click(await screen.findByText('Flour'));
+  expect(document.querySelectorAll('.item-photo')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Replace photo' })).toBeTruthy();
+});

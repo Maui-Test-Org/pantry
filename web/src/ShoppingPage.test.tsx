@@ -75,3 +75,12 @@ describe('shopping list page', () => {
     );
   });
 });
+
+it('loads only the photographed shopping item through Pantry', async () => {
+  renderWith(() => Response.json([eggs, { ...oil, photoId: 'abc' }]));
+  await screen.findByText('Olive oil');
+  expect(document.querySelectorAll('.item-photo')).toHaveLength(1);
+  expect(document.querySelector('.item-photo')?.getAttribute('src')).toBe(
+    '/api/stock/2/photo?v=abc',
+  );
+});

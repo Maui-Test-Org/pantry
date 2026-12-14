@@ -236,3 +236,19 @@ A person does each one; never paste a password into a chat, a file or the reposi
 
 Read [AGENTS.md](AGENTS.md): how the code is laid out, every command, and the rules for working
 on this repository.
+
+### Item photos
+
+On staging, choose **Add photo (optional)** when adding stock. To add or replace a photo later,
+open the item and press **Add photo** or **Replace photo**. Choose a picture or use the camera
+when your phone offers it. Selecting a replacement saves it immediately without changing stock.
+Only a small JPEG is kept, not the original. Photos appear beside items on both lists.
+Anyone who can open staging can see and change them through Pantry. Use test photos only.
+
+The API uses Google Cloud Storage, not the database, for images. For a new staging project,
+create a bucket named `<project-id>-pantry-photos` in the same region, enforce public access
+prevention and uniform bucket-level access, and grant **Storage Object User** on that bucket
+only to the API runtime account. Remove default legacy bucket grants. Check inherited project
+access separately. The deploy script sets `PHOTO_BUCKET` automatically. For local Node development,
+use a separate private test bucket with application default credentials and set `PHOTO_BUCKET`
+in `.env`. Without it, stock works normally but saving photos is unavailable.

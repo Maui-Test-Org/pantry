@@ -918,3 +918,10 @@ button.stock-row:focus-visible {
     transition: none !important;
   }
 }
+.item-photo {
+  width: var(--tap);
+  height: var(--tap);
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  flex: none;
+}

@@ -1,3 +1,4 @@
+import { bucketPhotos } from './photos.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { buildApp } from './app.js';
 import { migrate } from './migrate.js';
@@ -10,7 +11,13 @@ if (!databaseUrl) {
   process.exit(1);
 }
 
-const app = buildApp({ databaseUrl, logger: true });
+const app = buildApp({
+  databaseUrl,
+  logger: true,
+  photos: process.env.PHOTO_BUCKET
+    ? bucketPhotos(process.env.PHOTO_BUCKET)
+    : undefined,
+});
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, async () => {

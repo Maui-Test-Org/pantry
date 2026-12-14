@@ -1,3 +1,4 @@
+import { ItemPhoto, PhotoPicker, encodePhoto } from './ui/ItemPhoto';
 import {
   useCallback,
   useEffect,
@@ -21,6 +22,7 @@ export interface StockItem {
   // Low comes from the API (one rule, in stock.ts), so the web never works it out again.
   reorderLevel: number | null;
   low: boolean;
+  photoId?: string | null;
 }
 
 const UNIT_SUGGESTIONS = ['kg', 'g', 'L', 'ml', 'bottles', 'pieces', 'packs'];
@@ -285,6 +287,7 @@ function StockRow({ item, onOpen }: { item: StockItem; onOpen: () => void }) {
       onClick={onOpen}
     >
       <span className="stock-row-name">
+        <ItemPhoto item={item} />
         {item.name}
         {empty && <span className="badge badge-danger">Out of stock</span>}
         {item.low && <span className="badge badge-low">Low</span>}
@@ -419,6 +422,20 @@ function UpdateSheet({
       returnFocus={() => document.getElementById(rowId(item.id))}
     >
       <form className="sheet-form" onSubmit={submit} noValidate>
+        <PhotoPicker
+          disabled={saving}
+          label={item.photoId ? 'Replace photo' : 'Add photo'}
+          onPick={(file) => {
+            if (!inFlight.current)
+              void save(
+                async () =>
+                  send(`/api/stock/${item.id}/photo`, 'PUT', {
+                    photo: await encodePhoto(file),
+                  }),
+                `Photo saved for ${item.name}`,
+              );
+          }}
+        />
         <fieldset className="segmented segmented-3" disabled={saving}>
           <legend className="visually-hidden">What to record</legend>
           {(
@@ -557,6 +574,7 @@ function AddItemSheet({
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [unit, setUnit] = useState('');
+  const [photo, setPhoto] = useState<File>();
   const [reorder, setReorder] = useState('');
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<AddErrors>({});
@@ -610,6 +628,7 @@ function AddItemSheet({
       added = await send('/api/stock', 'POST', {
         name,
         quantity: quantity.value,
+        photo: photo ? await encodePhoto(photo) : undefined,
         unit,
         reorderLevel: 'value' in level ? level.value : null,
       });
@@ -685,6 +704,11 @@ function AddItemSheet({
           readOnly={saving}
           autoComplete="off"
           error={errors.reorder}
+        />
+        <PhotoPicker
+          disabled={saving}
+          label={photo ? 'Photo selected · Change' : 'Add photo (optional)'}
+          onPick={setPhoto}
         />
         {error && (
           <p className="alert alert-danger" role="alert">

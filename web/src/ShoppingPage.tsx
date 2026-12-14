@@ -1,3 +1,4 @@
+import { ItemPhoto } from './ui/ItemPhoto';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { buttonClass } from './ui/Button';
@@ -63,6 +64,7 @@ export function ShoppingPage() {
           {items.map((item) => (
             <li key={item.id} className="shopping-row">
               <span className="shopping-row-name">
+                <ItemPhoto item={item} />
                 {item.name}
                 {item.quantity === 0 ? (
                   <span className="badge badge-danger">Out of stock</span>
