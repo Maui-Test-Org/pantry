@@ -79,6 +79,10 @@ async function send(
   if (!response.ok) {
     // Only a 4xx carries the API's own message for people; anything else may be a raw
     // server error, such as a database address.
+    if (response.status === 503 && 'photo' in body && body.photo)
+      throw new Error(
+        'Photo storage unavailable. Try again or continue without a photo.',
+      );
     const clientError = response.status >= 400 && response.status < 500;
     throw new Error(
       clientError && typeof data?.message === 'string' && data.message
@@ -241,11 +245,12 @@ export function StockPage() {
           key={updating.id}
           item={updating}
           onClose={() => setUpdatingId(null)}
-          onChanged={(changed, message) => {
+          onChanged={(changed, message, keepOpen) => {
             replaceItem(changed);
-            setUpdatingId((current) =>
-              current === changed.id ? null : current,
-            );
+            if (!keepOpen)
+              setUpdatingId((current) =>
+                current === changed.id ? null : current,
+              );
             notify(message);
           }}
         />
@@ -312,7 +317,7 @@ function UpdateSheet({
 }: {
   item: StockItem;
   onClose: () => void;
-  onChanged: (item: StockItem, message: string) => void;
+  onChanged: (item: StockItem, message: string, keepOpen: boolean) => void;
 }) {
   const [mode, setMode] = useState<Mode>(item.quantity > 0 ? 'use' : 'set');
   const [amount, setAmount] = useState('');
@@ -347,12 +352,13 @@ function UpdateSheet({
   async function save(
     request: () => Promise<StockItem>,
     message: string,
+    keepOpen = false,
   ): Promise<void> {
     inFlight.current = true;
     setSaving(true);
     setError('');
     try {
-      onChanged(await request(), message);
+      onChanged(await request(), message, keepOpen);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -433,6 +439,7 @@ function UpdateSheet({
                     photo: await encodePhoto(file),
                   }),
                 `Photo saved for ${item.name}`,
+                amount !== '',
               );
           }}
         />
@@ -708,8 +715,23 @@ function AddItemSheet({
         <PhotoPicker
           disabled={saving}
           label={photo ? 'Photo selected · Change' : 'Add photo (optional)'}
-          onPick={setPhoto}
+          onPick={(file) => {
+            setPhoto(file);
+            setError('');
+          }}
         />
+        {photo && (
+          <Button
+            variant="ghost"
+            disabled={saving}
+            onClick={() => {
+              setPhoto(undefined);
+              setError('');
+            }}
+          >
+            Remove selected photo
+          </Button>
+        )}
         {error && (
           <p className="alert alert-danger" role="alert">
             {error}

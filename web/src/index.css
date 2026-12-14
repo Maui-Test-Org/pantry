@@ -925,3 +925,14 @@ button.stock-row:focus-visible {
   border-radius: var(--radius-sm);
   flex: none;
 }
+
+.photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+@media (pointer: fine) and (not (any-pointer: coarse)) {
+  .photo-camera {
+    display: none;
+  }
+}

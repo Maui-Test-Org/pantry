@@ -18,6 +18,7 @@ do not write code day to day, so keep [README.md](README.md) followable by them.
 ```
 .github/workflows/ci.yml  CI: two jobs side by side, checks and tests, and the whole stack in Compose
 api/migrations/           Numbered SQL migrations (001_create_stock_items.sql, ...), applied in name order
+api/src/photos.ts         Private object storage and thumbnail encoding
 api/src/app.ts            buildApp(): the Fastify app, its database pool, /api/health, and the route plugins
 api/src/app.test.ts       Health check tests, run against a real Postgres through app.inject
 api/src/routes/stock.ts   The stock routes (/api/stock, /api/shopping-list) as a Fastify plugin, and stock.test.ts beside it
@@ -34,6 +35,7 @@ web/src/StockPage.tsx     The stock list: one row per item, the update sheet (Us
 web/src/ShoppingPage.tsx  The shopping list at /shopping-list: the items that are low or out of stock
 web/src/StatusPage.tsx    The status page at /status
 web/src/NotFoundPage.tsx  "Page not found", with a button back to the stock list
+web/src/ui/ItemPhoto.tsx  Shared thumbnail, camera and file picker
 web/src/ui/               The shared building blocks every page uses (see "How to add a page")
 web/src/*.test.tsx        Tests next to each component, with fetch mocked
 web/src/test-setup.ts     Vitest setup: stands in for <dialog>'s showModal/close, which jsdom lacks
@@ -81,6 +83,7 @@ changing code, run `docker compose up --build` again. Use `npm run dev` while de
 Every variable is listed in `.env.example`. The `pantry`/`pantry` database credentials there and
 in `docker-compose.yml` are local development values, not secrets.
 
+- `PHOTO_BUCKET`: optional private Cloud Storage bucket (see Item photos).
 - `DATABASE_URL`: required by the API; it refuses to start without it.
 - `PORT` (default 3000) and `HOST` (default 0.0.0.0): where the API listens.
 - `API_URL` (default http://localhost:3000): where the Vite dev server proxies `/api`.
@@ -160,7 +163,7 @@ so two API processes starting together cannot both apply a file.
 
 Tables today: `stock_items` (`id`, `name`, `quantity` as `numeric(12,3)` that cannot go below 0,
 `unit`, `reorder_level` as `numeric(12,3)` (null when the item is never reordered, else 0 or more),
-`created_at`, `updated_at`), with names unique ignoring case (`lower(name)`). An item is Low when
+`photo_id` (nullable UUID), `created_at`, `updated_at`), with names unique ignoring case (`lower(name)`). An item is Low when
 its quantity is above 0 and at or below its reorder level; that rule is written once, in
 `api/src/routes/stock.ts`, and the API returns it as `low`.
 

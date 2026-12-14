@@ -101,7 +101,12 @@ export const stockRoutes: FastifyPluginAsync<{
       return null;
     }
     const id = randomUUID();
-    await photos.put(id, data);
+    try {
+      await photos.put(id, data);
+    } catch {
+      sendError(reply, 503, 'Photos unavailable');
+      return null;
+    }
     return id;
   }
   async function discard(id: string) {
@@ -111,21 +116,61 @@ export const stockRoutes: FastifyPluginAsync<{
       app.log.warn({ id }, 'Could not remove unused photo');
     }
   }
-  app.get<{ Params: { id: number } }>(
+  async function linkPhoto(id: string | null, sql: string, values: unknown[]) {
+    if (!id) return pool.query<StockItem & { previous?: string }>(sql, values);
+    // Before COMMIT a failed connection rolls back. After sending it we may no longer know the outcome.
+    let committing = false;
+    try {
+      const client = await pool.connect();
+      let failed = true;
+      try {
+        await client.query('BEGIN');
+        const result = await client.query<StockItem & { previous?: string }>(
+          sql,
+          values,
+        );
+        committing = true;
+        await client.query('COMMIT');
+        failed = false;
+        return result;
+      } finally {
+        client.release(failed);
+      }
+    } catch (err) {
+      if (!committing) await discard(id);
+      else app.log.warn({ id }, 'Check photo reference after uncertain commit');
+      throw err;
+    }
+  }
+  app.get<{ Params: { id: number }; Querystring: { v?: string } }>(
     '/api/stock/:id/photo',
     { schema: { params: idParams } },
     async (request, reply) => {
-      const { rows } = await pool.query(
-        'SELECT photo_id FROM stock_items WHERE id=$1',
-        [request.params.id],
-      );
-      if (!rows[0]?.photo_id) return sendError(reply, 404, 'No photo');
       if (!photos) return sendError(reply, 503, 'Photos unavailable');
-      const data = await photos.get(rows[0].photo_id);
-      return reply
-        .type('image/jpeg')
-        .header('Cache-Control', 'private, no-store')
-        .send(data);
+      let missing: string | undefined;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const { rows } = await pool.query(
+          'SELECT photo_id FROM stock_items WHERE id=$1',
+          [request.params.id],
+        );
+        const id = rows[0]?.photo_id;
+        if (!id || id === missing) break;
+        try {
+          const data = await photos.get(id);
+          const cache =
+            request.query.v === id
+              ? 'private, max-age=3600'
+              : 'private, no-store';
+          return reply
+            .type('image/jpeg')
+            .header('Cache-Control', cache)
+            .send(data);
+        } catch (err) {
+          if ((err as { code?: number }).code !== 404) throw err;
+          missing = id;
+        }
+      }
+      return sendError(reply, 404, 'No photo');
     },
   );
   app.put<{ Params: { id: number }; Body: { photo: string } }>(
@@ -140,7 +185,8 @@ export const stockRoutes: FastifyPluginAsync<{
       const id = await store(request.body.photo, reply);
       if (!id) return reply;
       // Lock before reading the old key so simultaneous replacements retire the right file.
-      const { rows } = await pool.query(
+      const { rows } = await linkPhoto(
+        id,
         `WITH old AS (SELECT id,photo_id FROM stock_items WHERE id=$1 FOR UPDATE),
       changed AS (UPDATE stock_items SET photo_id=$2,updated_at=now() WHERE id IN (SELECT id FROM old) RETURNING ${COLUMNS})
       SELECT changed.*,old.photo_id AS previous FROM changed JOIN old USING(id)`,
@@ -196,7 +242,8 @@ export const stockRoutes: FastifyPluginAsync<{
           : await store(request.body.photo, reply);
       if (request.body.photo !== undefined && !photoId) return reply;
       try {
-        const { rows } = await pool.query<StockItem>(
+        const { rows } = await linkPhoto(
+          photoId,
           `INSERT INTO stock_items (name, quantity, unit, reorder_level, photo_id)
            VALUES ($1, $2, $3, $4, $5)
            RETURNING ${COLUMNS}`,
@@ -205,7 +252,6 @@ export const stockRoutes: FastifyPluginAsync<{
         return reply.code(201).send(rows[0]);
       } catch (err) {
         if ((err as { code?: string }).code === '23505') {
-          if (photoId) await discard(photoId);
           return sendError(reply, 409, `${name} is already on the stock list`);
         }
         throw err;

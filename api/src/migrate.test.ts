@@ -60,6 +60,7 @@ describe('migrate', () => {
   });
 
   it('preserves existing items without photos', async () => {
+    await migrate(scratchUrl.href);
     const client = new pg.Client({ connectionString: scratchUrl.href });
     await client.connect();
     try {

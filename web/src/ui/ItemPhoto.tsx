@@ -1,11 +1,8 @@
+import type { StockItem } from '../StockPage';
 import { useRef } from 'react';
 import { Button } from './Button';
 
-export function ItemPhoto({
-  item,
-}: {
-  item: { id: number; photoId?: string | null };
-}) {
+export function ItemPhoto({ item }: { item: StockItem }) {
   if (!item.photoId) return null;
   return (
     <img
@@ -31,8 +28,14 @@ export function PhotoPicker({
   onPick: (file: File) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  function pick(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) onPick(file);
+  }
   return (
-    <>
+    <div className="photo-actions">
       <input
         hidden
         ref={input}
@@ -40,16 +43,29 @@ export function PhotoPicker({
         accept="image/*"
         aria-label="Item photo"
         disabled={disabled}
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = '';
-          if (file) onPick(file);
-        }}
+        onChange={pick}
+      />
+      <input
+        hidden
+        ref={camera}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        aria-label="Camera"
+        disabled={disabled}
+        onChange={pick}
       />
       <Button disabled={disabled} onClick={() => input.current?.click()}>
         {label}
       </Button>
-    </>
+      <Button
+        className="photo-camera"
+        disabled={disabled}
+        onClick={() => camera.current?.click()}
+      >
+        Take photo
+      </Button>
+    </div>
   );
 }
 
