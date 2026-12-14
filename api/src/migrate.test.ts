@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { once } from 'node:events';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import pg from 'pg';
@@ -54,6 +54,21 @@ describe('migrate', () => {
       ]);
     } finally {
       await client.end();
+    }
+  });
+
+  it('takes the password from PGPASSWORD when the URL has none', async () => {
+    // Cloud Run passes the database password in PGPASSWORD, from Secret Manager, not in the URL.
+    const withoutPassword = new URL(scratchUrl.href);
+    const password = decodeURIComponent(withoutPassword.password);
+    withoutPassword.password = '';
+    vi.stubEnv('PGPASSWORD', password);
+    try {
+      await expect(migrate(withoutPassword.href)).resolves.toEqual(
+        expect.any(Array),
+      );
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 
