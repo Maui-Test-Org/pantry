@@ -10,12 +10,21 @@ import {
 import { MemoryRouter } from 'react-router';
 import { parseAmount, StockPage, type StockItem } from './StockPage';
 
-const flour: StockItem = { id: 1, name: 'Flour', quantity: 2, unit: 'kg' };
+const flour: StockItem = {
+  id: 1,
+  name: 'Flour',
+  quantity: 2,
+  unit: 'kg',
+  reorderLevel: null,
+  low: false,
+};
 const oil: StockItem = {
   id: 2,
   name: 'Olive oil',
   quantity: 3,
   unit: 'bottles',
+  reorderLevel: null,
+  low: false,
 };
 
 type Reply = [body: unknown, status?: number];
@@ -174,7 +183,14 @@ describe('stock page', () => {
   });
 
   it('adds an item from the add sheet and shows it in the list', async () => {
-    const rice: StockItem = { id: 3, name: 'Rice', quantity: 2.5, unit: 'kg' };
+    const rice: StockItem = {
+      id: 3,
+      name: 'Rice',
+      quantity: 2.5,
+      unit: 'kg',
+      reorderLevel: null,
+      low: false,
+    };
     const fetchMock = mockApi({
       'GET /api/stock': [[[flour]], [[flour, rice]]],
       'POST /api/stock': [[rice, 201]],
@@ -195,6 +211,7 @@ describe('stock page', () => {
       name: 'Rice',
       quantity: 2.5,
       unit: 'kg',
+      reorderLevel: null,
     });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('Added Rice');
@@ -255,12 +272,21 @@ describe('stock page', () => {
   });
 
   it('keeps the list on screen when a reload after adding fails', async () => {
-    const rice: StockItem = { id: 3, name: 'Rice', quantity: 2.5, unit: 'kg' };
+    const rice: StockItem = {
+      id: 3,
+      name: 'Rice',
+      quantity: 2.5,
+      unit: 'kg',
+      reorderLevel: null,
+      low: false,
+    };
     const egg: StockItem = {
       id: 4,
       name: 'Eggs',
       quantity: 30,
       unit: 'pieces',
+      reorderLevel: null,
+      low: false,
     };
     mockApi({
       'GET /api/stock': [[[flour]], [{}, 502], [[flour, rice, egg]]],
@@ -402,7 +428,14 @@ describe('stock page', () => {
   });
 
   it('keeps an amount changed while an older list reload was still loading', async () => {
-    const rice: StockItem = { id: 3, name: 'Rice', quantity: 2.5, unit: 'kg' };
+    const rice: StockItem = {
+      id: 3,
+      name: 'Rice',
+      quantity: 2.5,
+      unit: 'kg',
+      reorderLevel: null,
+      low: false,
+    };
     let answerStaleReload!: (reply: Reply) => void;
     const staleReload = new Promise<Reply>((resolve) => {
       answerStaleReload = resolve;
@@ -731,12 +764,21 @@ describe('stock page', () => {
   });
 
   it('adds an item with none in stock yet, and a comma decimal', async () => {
-    const salt: StockItem = { id: 5, name: 'Salt', quantity: 0, unit: 'kg' };
+    const salt: StockItem = {
+      id: 5,
+      name: 'Salt',
+      quantity: 0,
+      unit: 'kg',
+      reorderLevel: null,
+      low: false,
+    };
     const pepper: StockItem = {
       id: 6,
       name: 'Pepper',
       quantity: 2.5,
       unit: 'kg',
+      reorderLevel: null,
+      low: false,
     };
     const fetchMock = mockApi({
       'GET /api/stock': [[[flour]], [[flour, salt]], [[flour, pepper, salt]]],
@@ -760,13 +802,20 @@ describe('stock page', () => {
         JSON.parse(init!.body as string),
       ),
     ).toEqual([
-      { name: 'Salt', quantity: 0, unit: 'kg' },
-      { name: 'Pepper', quantity: 2.5, unit: 'kg' },
+      { name: 'Salt', quantity: 0, unit: 'kg', reorderLevel: null },
+      { name: 'Pepper', quantity: 2.5, unit: 'kg', reorderLevel: null },
     ]);
   });
 
   it('moves focus to the new row after adding the first item', async () => {
-    const rice: StockItem = { id: 3, name: 'Rice', quantity: 2.5, unit: 'kg' };
+    const rice: StockItem = {
+      id: 3,
+      name: 'Rice',
+      quantity: 2.5,
+      unit: 'kg',
+      reorderLevel: null,
+      low: false,
+    };
     mockApi({
       'GET /api/stock': [[[]], [[rice]]],
       'POST /api/stock': [[rice, 201]],
@@ -808,5 +857,183 @@ describe('parseAmount', () => {
     ]) {
       expect(parseAmount(text).error).toBeTruthy();
     }
+  });
+});
+
+describe('reorder levels', () => {
+  const lowOil: StockItem = {
+    id: 2,
+    name: 'Olive oil',
+    quantity: 2,
+    unit: 'bottles',
+    reorderLevel: 3,
+    low: true,
+  };
+
+  it('marks an item Low, but not an item out of stock or one with no level', async () => {
+    const eggs: StockItem = {
+      id: 3,
+      name: 'Eggs',
+      quantity: 0,
+      unit: 'pieces',
+      reorderLevel: 6,
+      low: false,
+    };
+    mockApi({ 'GET /api/stock': [[[flour, lowOil, eggs]]] });
+
+    renderPage();
+
+    await screen.findByRole('button', { name: 'Update Olive oil' });
+    expect(within(rowOf('Olive oil')).getByText('Low')).toBeTruthy();
+    expect(within(rowOf('Flour')).queryByText('Low')).toBeNull();
+    expect(within(rowOf('Eggs')).queryByText('Low')).toBeNull();
+    expect(within(rowOf('Eggs')).getByText('Out of stock')).toBeTruthy();
+    expect(screen.getByText('3 items, 1 out of stock, 1 low')).toBeTruthy();
+  });
+
+  it('sends a reorder level with a new item, and none when it is left empty', async () => {
+    const fetchMock = mockApi({
+      'GET /api/stock': [[[]], [[flour]]],
+      'POST /api/stock': [[{ ...flour, reorderLevel: 5 }, 201]],
+    });
+    renderPage();
+    await screen.findByText('No items yet');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Add your first item' }),
+    );
+    fireEvent.change(within(sheet()).getByLabelText('Reorder at (optional)'), {
+      target: { value: '5' },
+    });
+    fillAddSheet('Flour', '2', 'kg');
+
+    await screen.findByRole('button', { name: 'Update Flour' });
+    expect(sentBody(fetchMock, 'POST /api/stock')).toEqual({
+      name: 'Flour',
+      quantity: 2,
+      unit: 'kg',
+      reorderLevel: 5,
+    });
+  });
+
+  it('refuses a reorder level that is not a number, and sends nothing', async () => {
+    const fetchMock = mockApi({ 'GET /api/stock': [[[]]] });
+    renderPage();
+    await screen.findByText('No items yet');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Add your first item' }),
+    );
+
+    fireEvent.change(within(sheet()).getByLabelText('Reorder at (optional)'), {
+      target: { value: 'five' },
+    });
+    fillAddSheet('Flour', '2', 'kg');
+
+    expect(
+      (await within(sheet()).findAllByRole('alert')).map((a) => a.textContent),
+    ).toContain('Enter a number, like 2 or 0.5');
+    expect(callsTo(fetchMock, 'POST /api/stock')).toHaveLength(0);
+  });
+
+  it('sets a reorder level on an existing item without touching the amount', async () => {
+    const flourLevel: StockItem = { ...flour, reorderLevel: 1 };
+    const fetchMock = mockApi({
+      'GET /api/stock': [[[flour]]],
+      'PATCH /api/stock/1': [[{ ...flourLevel, low: false }]],
+    });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+
+    const dialog = openItem('Flour');
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Reorder at' }));
+    typeAmount('1');
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Mark Low at 1 kg' }),
+    );
+
+    await screen.findByText('Flour will be marked Low at 1 kg');
+    expect(sentBody(fetchMock, 'PATCH /api/stock/1')).toEqual({
+      reorderLevel: 1,
+    });
+    expect(amountOf('Flour')).toBe('2 kg');
+  });
+
+  it('shows Low straight away after using stock down to the level', async () => {
+    mockApi({
+      'GET /api/stock': [[[{ ...flour, quantity: 3, reorderLevel: 2 }]]],
+      'POST /api/stock/1/use': [
+        [{ ...flour, quantity: 2, reorderLevel: 2, low: true }],
+      ],
+    });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+    expect(screen.queryByText('Low')).toBeNull();
+
+    const dialog = openItem('Flour');
+    typeAmount('1');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Use 1 kg' }));
+
+    await waitFor(() =>
+      expect(within(rowOf('Flour')).getByText('Low')).toBeTruthy(),
+    );
+  });
+
+  it('clears Low when a new total is set above the level', async () => {
+    mockApi({
+      'GET /api/stock': [[[lowOil]]],
+      'PATCH /api/stock/2': [[{ ...lowOil, quantity: 9, low: false }]],
+    });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Olive oil' });
+    expect(within(rowOf('Olive oil')).getByText('Low')).toBeTruthy();
+
+    const dialog = openItem('Olive oil');
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'New total' }));
+    typeAmount('9');
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Set to 9 bottles' }),
+    );
+
+    await waitFor(() =>
+      expect(within(rowOf('Olive oil')).queryByText('Low')).toBeNull(),
+    );
+  });
+
+  it('removes a reorder level, sending only the level', async () => {
+    const fetchMock = mockApi({
+      'GET /api/stock': [[[lowOil]]],
+      'PATCH /api/stock/2': [[{ ...lowOil, reorderLevel: null, low: false }]],
+    });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Olive oil' });
+
+    const dialog = openItem('Olive oil');
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Reorder at' }));
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Remove reorder level' }),
+    );
+
+    await screen.findByText('Olive oil is no longer marked Low');
+    expect(sentBody(fetchMock, 'PATCH /api/stock/2')).toEqual({
+      reorderLevel: null,
+    });
+    expect(within(rowOf('Olive oil')).queryByText('Low')).toBeNull();
+    expect(amountOf('Olive oil')).toBe('2 bottles');
+  });
+
+  it('offers no remove button for an item with no level', async () => {
+    mockApi({ 'GET /api/stock': [[[flour]]] });
+    renderPage();
+    await screen.findByRole('button', { name: 'Update Flour' });
+
+    const dialog = openItem('Flour');
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Reorder at' }));
+
+    expect(
+      within(dialog).getByText('Not set: this item is never marked Low.'),
+    ).toBeTruthy();
+    expect(
+      within(dialog).queryByRole('button', { name: 'Remove reorder level' }),
+    ).toBeNull();
   });
 });

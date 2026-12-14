@@ -36,7 +36,10 @@ describe('migrate', () => {
       migrate(scratchUrl.href),
     ]);
 
-    expect([...first, ...second]).toEqual(['001_create_stock_items.sql']);
+    expect([...first, ...second]).toEqual([
+      '001_create_stock_items.sql',
+      '002_add_reorder_level.sql',
+    ]);
     expect(await migrate(scratchUrl.href)).toEqual([]);
 
     const client = new pg.Client({ connectionString: scratchUrl.href });
@@ -45,7 +48,10 @@ describe('migrate', () => {
       const { rows } = await client.query(
         'SELECT name FROM schema_migrations ORDER BY name',
       );
-      expect(rows).toEqual([{ name: '001_create_stock_items.sql' }]);
+      expect(rows).toEqual([
+        { name: '001_create_stock_items.sql' },
+        { name: '002_add_reorder_level.sql' },
+      ]);
     } finally {
       await client.end();
     }
