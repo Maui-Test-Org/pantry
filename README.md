@@ -183,7 +183,7 @@ image is labelled with the commit it was built from.
 
 ### Change the staging database password
 
-In Cloud Shell, from the latest `main` in the `pantry` folder, run:
+In Cloud Shell, in the `pantry` folder, run `git checkout main && git pull`, then:
 
 ```sh
 scripts/rotate_staging.py
@@ -191,8 +191,8 @@ scripts/rotate_staging.py
 
 Use a quiet moment: staging may briefly lose database access. Run only one rotation at a time,
 with no deployment in progress. Use the standard staging setup below, with all API traffic on
-latest. You need permission to update the Cloud SQL user, add a secret version, update the
-Cloud Run service and act as its runtime account.
+latest. You need permission to update the Cloud SQL user, read and update secret metadata, add a secret version, update the
+Cloud Run service and act as its runtime account (`roles/iam.serviceAccountUser`).
 
 Enter the new password twice at the hidden prompts. Never put it on the command line, in a
 file or in chat. The command changes the `pantry` user's password, adds the same value to
@@ -207,6 +207,11 @@ Cloud Run operation to finish. Check permissions and service status in the Cloud
 the failed step and rerun the whole command with a fresh password to bring both sides back in
 sync. If only the health check failed, check Status and the API revision's traffic first.
 Rolling back a revision alone will not restore the database password.
+
+The script locks the secret with a `pantry-rotation` label. After a failure, first confirm
+with the team that no rotation or cloud operation is still running. Only then remove that
+label from `pantry-staging-db-password` in Secret Manager before retrying. Never remove an
+active lock. Existing secret versions are retained.
 
 ### One-time setup
 

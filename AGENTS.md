@@ -61,6 +61,7 @@ Run from the repository root.
 | `docker compose up -d db`                      | Starts only Postgres, for the Node commands below            |
 | `docker compose down` / `down -v`              | Stops everything / also deletes the database volume          |
 | `docker compose run --build --rm api npm test` | Runs all the tests inside Docker (starts the db if needed)   |
+| `python3 -B scripts/test_rotate_staging.py`    | Tests staging rotation offline with Python 3                 |
 | `npm ci`                                       | Installs dependencies exactly as in `package-lock.json`      |
 | `npm run dev`                                  | API (`tsx watch`) and web (Vite) together, reloading on save |
 | `npm test`                                     | All tests in both packages                                   |
@@ -83,8 +84,6 @@ in `docker-compose.yml` are local development values, not secrets.
 - `DATABASE_URL`: required by the API; it refuses to start without it.
 - `PORT` (default 3000) and `HOST` (default 0.0.0.0): where the API listens.
 - `API_URL` (default http://localhost:3000): where the Vite dev server proxies `/api`.
-- `ROTATION_ID`: non-secret marker changed on each rotation to force a new API revision.
-  Test rotation offline with `python3 -B scripts/test_rotate_staging.py`.
 - Staging (Cloud Run) reads `DATABASE_URL` without a password and takes the password from
   `PGPASSWORD`; the web image reads `API_URL` as the API's https address. See the Staging section
   of README.md. `PORT` is set by Cloud Run (8080 locally).
