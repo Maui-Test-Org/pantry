@@ -79,7 +79,7 @@ async function send(
   if (!response.ok) {
     // Only a 4xx carries the API's own message for people; anything else may be a raw
     // server error, such as a database address.
-    if (response.status === 503 && 'photo' in body && body.photo)
+    if (response.status === 503 && data?.message === 'Photos unavailable')
       throw new Error(
         'Photo storage unavailable. Try again or continue without a photo.',
       );

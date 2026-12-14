@@ -1104,7 +1104,9 @@ it('can drop an optional photo after storage failure without retyping the item',
   openAddSheet();
   pickPhoto();
   fillAddSheet(oil.name, '3', oil.unit);
-  await screen.findByRole('alert');
+  expect((await screen.findByRole('alert')).textContent).not.toContain(
+    'Photo storage',
+  );
   expect(sentBody(api, 'POST /api/stock').photo).toBe('abc');
   fireEvent.click(
     screen.getByRole('button', { name: 'Remove selected photo' }),
@@ -1124,7 +1126,7 @@ it('shows failed photo uploads separately from amount validation', async () => {
   mockPhoto();
   mockApi({
     'GET /api/stock': [[[flour]]],
-    'PUT /api/stock/1/photo': [[{}, 503]],
+    'PUT /api/stock/1/photo': [[{ message: 'Photos unavailable' }, 503]],
   });
   renderPage();
   await screen.findByText('Flour');

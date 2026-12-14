@@ -643,6 +643,21 @@ describe('item photos', () => {
         .toBuffer()
     ).toString('base64');
   }
+  it('returns 503 without adding an item if storage rejects a valid image', async () => {
+    const encoded = await photo('red');
+    const write = vi.spyOn(files, 'set').mockImplementationOnce(() => {
+      throw new Error('Storage failed');
+    });
+    try {
+      const result = await addItem({ ...item, photo: encoded });
+      expect(write).toHaveBeenCalledOnce();
+      expect(result.statusCode).toBe(503);
+      expect(result.json().message).toBe('Photos unavailable');
+      expect((await app.inject('/api/stock')).json()).toEqual([]);
+    } finally {
+      write.mockRestore();
+    }
+  });
   it('resizes, serves and replaces the same item photo across both lists', async () => {
     const added = await addItem({ ...item, photo: await photo('red') });
     expect(added.statusCode).toBe(201);
