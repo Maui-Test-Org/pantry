@@ -46,6 +46,7 @@ web/Dockerfile            The web app image for Cloud Run: the Vite build served
 web/nginx/                nginx template for the web image: /api goes to API_URL, other paths to index.html
 deploy/cloudbuild.yaml    Cloud Build config that builds one of the two images above
 scripts/deploy-staging.sh Builds both images and deploys them to the staging Cloud Run services
+scripts/rotate_staging.py Rotates the staging database password in Cloud Shell (see README)
 .env.example              Every environment variable, with local values
 CLAUDE.md                 Points Claude Code at this file
 ```
@@ -60,6 +61,7 @@ Run from the repository root.
 | `docker compose up -d db`                      | Starts only Postgres, for the Node commands below            |
 | `docker compose down` / `down -v`              | Stops everything / also deletes the database volume          |
 | `docker compose run --build --rm api npm test` | Runs all the tests inside Docker (starts the db if needed)   |
+| `python3 -B scripts/test_rotate_staging.py`    | Tests staging rotation offline with Python 3                 |
 | `npm ci`                                       | Installs dependencies exactly as in `package-lock.json`      |
 | `npm run dev`                                  | API (`tsx watch`) and web (Vite) together, reloading on save |
 | `npm test`                                     | All tests in both packages                                   |
