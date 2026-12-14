@@ -46,6 +46,7 @@ web/Dockerfile            The web app image for Cloud Run: the Vite build served
 web/nginx/                nginx template for the web image: /api goes to API_URL, other paths to index.html
 deploy/cloudbuild.yaml    Cloud Build config that builds one of the two images above
 scripts/deploy-staging.sh Builds both images and deploys them to the staging Cloud Run services
+scripts/rotate_staging.py Rotates the staging database password in Cloud Shell (see README)
 .env.example              Every environment variable, with local values
 CLAUDE.md                 Points Claude Code at this file
 ```
@@ -82,6 +83,8 @@ in `docker-compose.yml` are local development values, not secrets.
 - `DATABASE_URL`: required by the API; it refuses to start without it.
 - `PORT` (default 3000) and `HOST` (default 0.0.0.0): where the API listens.
 - `API_URL` (default http://localhost:3000): where the Vite dev server proxies `/api`.
+- `ROTATION_ID`: non-secret marker changed on each rotation to force a new API revision.
+  Test rotation offline with `python3 -B scripts/test_rotate_staging.py`.
 - Staging (Cloud Run) reads `DATABASE_URL` without a password and takes the password from
   `PGPASSWORD`; the web image reads `API_URL` as the API's https address. See the Staging section
   of README.md. `PORT` is set by Cloud Run (8080 locally).
