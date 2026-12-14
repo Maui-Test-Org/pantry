@@ -1,0 +1,4 @@
+# Sourced by the nginx image's entrypoint before the templates are filled in, so the variable
+# it sets is visible to the template. The Host header sent to the API must be its host name only.
+API_HOST="$(printf '%s' "$API_URL" | sed -E 's#^https?://##; s#[/:].*$##')"
+export API_HOST

@@ -1,0 +1,10 @@
+# Builds one image with the Dockerfile named by _DOCKERFILE, from the repository root, and pushes
+# it to _IMAGE. scripts/deploy-staging.sh runs it once for the API and once for the web app.
+substitutions:
+  _DOCKERFILE: api/Dockerfile
+  _IMAGE: ''
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-f', '${_DOCKERFILE}', '-t', '${_IMAGE}', '.']
+images:
+  - '${_IMAGE}'
