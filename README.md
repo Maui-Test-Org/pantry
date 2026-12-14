@@ -135,6 +135,66 @@ The tests never touch your Pantry data: the API tests use a separate database ca
 `pantry_test` on the same Postgres (`localhost:5432` unless `DATABASE_URL` is set), which they
 create the first time.
 
+## Staging
+
+Staging is a shared test copy of Pantry on Google Cloud. Anyone with its address can open it and
+add, use or change stock, and it has **no login**, so use only test data there. It starts empty.
+
+### What runs where
+
+Everything is in Google Cloud project `maui-test-517710`, region `asia-southeast2` (Jakarta).
+
+- **pantry-web**: a Cloud Run service with the web app, at the address below.
+- **pantry-api**: a Cloud Run service with the API. It has its own address, and the web app sends
+  its `/api` calls there, so you never need that address yourself.
+- **pantry-staging**: a Cloud SQL PostgreSQL 16 database, database `pantry`. The API runs the
+  migrations against it each time it starts, so the tables are created on the first start.
+
+Both services scale to zero when nobody uses them and are as small as Cloud Run allows.
+
+### How to open staging
+
+Open **<to be filled after first deploy>** on a phone or a laptop. The stock list is the first
+page. The status page, at `/status` on the same address, shows whether the web app, the API and
+the database are **Up**.
+
+### How to put a new version on staging
+
+Use Cloud Shell in the Google Cloud console, with the project `maui-test-517710` selected.
+
+1. Get the latest code from `main`:
+
+   ```sh
+   git clone https://github.com/Maui-Test-Org/pantry.git
+   cd pantry
+   git checkout main && git pull
+   ```
+
+2. Deploy it:
+
+   ```sh
+   scripts/deploy-staging.sh
+   ```
+
+The script builds the API and web images with Cloud Build, puts them in the Artifact Registry
+repository `pantry`, deploys `pantry-api` and then `pantry-web`, and prints the web address. It
+stops at the first error. It refuses to run if the checkout has uncommitted changes, so every
+image is labelled with the commit it was built from.
+
+### One-time setup
+
+These steps were done once for the project. Do them again only if the staging project changes.
+A person does each one; never paste a password into a chat, a file or the repository.
+
+1. Give the Cloud Run runtime account `pantry-staging-run@maui-test-517710.iam.gserviceaccount.com`
+   these two roles: **Cloud SQL Client** (`roles/cloudsql.client`) and **Secret Manager Secret
+   Accessor** (`roles/secretmanager.secretAccessor`).
+2. Create the database user `pantry` on the `pantry-staging` instance, with a password you choose.
+3. Create a Secret Manager secret named `pantry-staging-db-password` and put that password in it
+   as its value. Cloud Run reads it from there, so it never goes in the code or the command line.
+4. Make sure the person who runs the deploy script can use Cloud Build and Artifact Registry in
+   the project.
+
 ## For developers
 
 Read [AGENTS.md](AGENTS.md): how the code is laid out, every command, and the rules for working

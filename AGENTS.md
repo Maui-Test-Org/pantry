@@ -41,6 +41,11 @@ web/src/index.css         All the styling: the design tokens first, then each pi
 web/vite.config.ts        Vite: dev server, the /api proxy, and the Vitest setup
 docker-compose.yml        db, api and web for local use; the one-command way to run Pantry
 Dockerfile                One node:22-alpine image used by both the api and web services
+api/Dockerfile            The API image for Cloud Run (built from the repository root)
+web/Dockerfile            The web app image for Cloud Run: the Vite build served by nginx
+web/nginx/                nginx template for the web image: /api goes to API_URL, other paths to index.html
+deploy/cloudbuild.yaml    Cloud Build config that builds one of the two images above
+scripts/deploy-staging.sh Builds both images and deploys them to the staging Cloud Run services
 .env.example              Every environment variable, with local values
 CLAUDE.md                 Points Claude Code at this file
 ```
@@ -77,6 +82,9 @@ in `docker-compose.yml` are local development values, not secrets.
 - `DATABASE_URL`: required by the API; it refuses to start without it.
 - `PORT` (default 3000) and `HOST` (default 0.0.0.0): where the API listens.
 - `API_URL` (default http://localhost:3000): where the Vite dev server proxies `/api`.
+- Staging (Cloud Run) reads `DATABASE_URL` without a password and takes the password from
+  `PGPASSWORD`; the web image reads `API_URL` as the API's https address. See the Staging section
+  of README.md. `PORT` is set by Cloud Run (8080 locally).
 
 ## How to add an API route
 
