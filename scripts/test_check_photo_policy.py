@@ -43,6 +43,9 @@ class PolicyTest(unittest.TestCase):
             cloud.return_value = json.dumps(dict(name=META['role'], includedPermissions=PERMISSIONS, **flag))
             with self.assertRaises(SystemExit):
                 check({'bindings': [RUNTIME, META]}, 'test', 'api')
+        cloud.return_value = b"invalid"
+        with self.assertRaisesRegex(SystemExit, "Could not read"):
+            check({"bindings": [RUNTIME, META]}, "test", "api")
         cloud.side_effect = subprocess.CalledProcessError(1, 'gcloud')
         with self.assertRaisesRegex(SystemExit, 'iam.roles.get'):
             check({'bindings': [RUNTIME, META]}, 'test', 'api')

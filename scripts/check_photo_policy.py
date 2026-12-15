@@ -23,7 +23,7 @@ def check(policy, project, runtime):
             'gcloud', 'iam', 'roles', 'describe', 'pantryBucketMeta', '--project', project, '--format=json'
         ]))
     except (subprocess.CalledProcessError, ValueError):
-        sys.exit('Cannot verify pantryBucketMeta. Check iam.roles.get with your administrator. See README.md.')
+        sys.exit('Could not read pantryBucketMeta. Check the error above, sign-in and iam.roles.get. See README.md.')
     if definition.get('deleted') or definition.get('stage') == 'DISABLED':
         sys.exit('The pantryBucketMeta role is not active. See README.md.')
     if (definition.get('name') != role or set(definition.get('includedPermissions', [])) !=
