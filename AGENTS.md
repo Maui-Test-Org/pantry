@@ -18,6 +18,7 @@ do not write code day to day, so keep [README.md](README.md) followable by them.
 ```
 .github/workflows/ci.yml  CI: two jobs side by side, checks and tests, and the whole stack in Compose
 api/migrations/           Numbered SQL migrations (001_create_stock_items.sql, ...), applied in name order
+api/src/photos.ts         Private object storage and thumbnail encoding
 api/src/app.ts            buildApp(): the Fastify app, its database pool, /api/health, and the route plugins
 api/src/app.test.ts       Health check tests, run against a real Postgres through app.inject
 api/src/routes/stock.ts   The stock routes (/api/stock, /api/shopping-list) as a Fastify plugin, and stock.test.ts beside it
@@ -34,6 +35,7 @@ web/src/StockPage.tsx     The stock list: one row per item, the update sheet (Us
 web/src/ShoppingPage.tsx  The shopping list at /shopping-list: the items that are low or out of stock
 web/src/StatusPage.tsx    The status page at /status
 web/src/NotFoundPage.tsx  "Page not found", with a button back to the stock list
+web/src/ui/ItemPhoto.tsx  Shared thumbnail, camera and file picker
 web/src/ui/               The shared building blocks every page uses (see "How to add a page")
 web/src/*.test.tsx        Tests next to each component, with fetch mocked
 web/src/test-setup.ts     Vitest setup: stands in for <dialog>'s showModal/close, which jsdom lacks
@@ -46,6 +48,7 @@ web/Dockerfile            The web app image for Cloud Run: the Vite build served
 web/nginx/                nginx template for the web image: /api goes to API_URL, other paths to index.html
 deploy/cloudbuild.yaml    Cloud Build config that builds one of the two images above
 scripts/deploy-staging.sh Builds both images and deploys them to the staging Cloud Run services
+scripts/check_photo_policy.py Verifies runtime access and the optional metadata-only role before builds
 scripts/rotate_staging.py Rotates the staging database password in Cloud Shell (see README)
 .env.example              Every environment variable, with local values
 CLAUDE.md                 Points Claude Code at this file
@@ -55,20 +58,21 @@ CLAUDE.md                 Points Claude Code at this file
 
 Run from the repository root.
 
-| Command                                        | What it does                                                 |
-| ---------------------------------------------- | ------------------------------------------------------------ |
-| `docker compose up --build`                    | Runs everything: web on :5173, API on :3000, db on :5432     |
-| `docker compose up -d db`                      | Starts only Postgres, for the Node commands below            |
-| `docker compose down` / `down -v`              | Stops everything / also deletes the database volume          |
-| `docker compose run --build --rm api npm test` | Runs all the tests inside Docker (starts the db if needed)   |
-| `python3 -B scripts/test_rotate_staging.py`    | Tests staging rotation offline with Python 3                 |
-| `npm ci`                                       | Installs dependencies exactly as in `package-lock.json`      |
-| `npm run dev`                                  | API (`tsx watch`) and web (Vite) together, reloading on save |
-| `npm test`                                     | All tests in both packages                                   |
-| `npm run typecheck`                            | `tsc --noEmit` in both packages                              |
-| `npm run build`                                | API to `api/dist` with `tsc`, web to `web/dist` with Vite    |
-| `npm run format` / `npm run format:check`      | Formats with Prettier / checks formatting, as CI does        |
-| `npm run <script> -w api` (or `-w web`)        | Runs one package's script                                    |
+| Command                                         | What it does                                                 |
+| ----------------------------------------------- | ------------------------------------------------------------ |
+| `docker compose up --build`                     | Runs everything: web on :5173, API on :3000, db on :5432     |
+| `docker compose up -d db`                       | Starts only Postgres, for the Node commands below            |
+| `docker compose down` / `down -v`               | Stops everything / also deletes the database volume          |
+| `docker compose run --build --rm api npm test`  | Runs all the tests inside Docker (starts the db if needed)   |
+| `python3 -B scripts/test_check_photo_policy.py` | Tests the photo bucket policy offline                        |
+| `python3 -B scripts/test_rotate_staging.py`     | Tests staging rotation offline with Python 3                 |
+| `npm ci`                                        | Installs dependencies exactly as in `package-lock.json`      |
+| `npm run dev`                                   | API (`tsx watch`) and web (Vite) together, reloading on save |
+| `npm test`                                      | All tests in both packages                                   |
+| `npm run typecheck`                             | `tsc --noEmit` in both packages                              |
+| `npm run build`                                 | API to `api/dist` with `tsc`, web to `web/dist` with Vite    |
+| `npm run format` / `npm run format:check`       | Formats with Prettier / checks formatting, as CI does        |
+| `npm run <script> -w api` (or `-w web`)         | Runs one package's script                                    |
 
 `npm run dev` needs Postgres (`docker compose up -d db`) and a `.env` file: `cp .env.example .env`.
 The API and the Vite dev server both read the root `.env`; a variable set in the environment wins.
@@ -81,6 +85,7 @@ changing code, run `docker compose up --build` again. Use `npm run dev` while de
 Every variable is listed in `.env.example`. The `pantry`/`pantry` database credentials there and
 in `docker-compose.yml` are local development values, not secrets.
 
+- `PHOTO_BUCKET`: optional private Cloud Storage bucket (see Item photos).
 - `DATABASE_URL`: required by the API; it refuses to start without it.
 - `PORT` (default 3000) and `HOST` (default 0.0.0.0): where the API listens.
 - `API_URL` (default http://localhost:3000): where the Vite dev server proxies `/api`.
@@ -160,7 +165,7 @@ so two API processes starting together cannot both apply a file.
 
 Tables today: `stock_items` (`id`, `name`, `quantity` as `numeric(12,3)` that cannot go below 0,
 `unit`, `reorder_level` as `numeric(12,3)` (null when the item is never reordered, else 0 or more),
-`created_at`, `updated_at`), with names unique ignoring case (`lower(name)`). An item is Low when
+`photo_id` (nullable UUID), `created_at`, `updated_at`), with names unique ignoring case (`lower(name)`). An item is Low when
 its quantity is above 0 and at or below its reorder level; that rule is written once, in
 `api/src/routes/stock.ts`, and the API returns it as `low`.
 
@@ -190,3 +195,10 @@ user needs permission to create databases, which the `pantry` user in Compose an
   and keep the real value out of git (`.env` is ignored).
 - Keep it small: no features or abstractions beyond what the ticket asks for, and comments only
   where the code cannot say why.
+
+## Item photos
+
+`api/migrations/003_item_photo.sql` adds nullable `stock_items.photo_id` (UUID). The API stores
+only resized JPEGs in the private `PHOTO_BUCKET` using application default credentials. See README
+for setup. Tests inject an in-memory photo store. POST stock accepts an optional base64 JPEG;
+PUT and GET `/api/stock/:id/photo` replace and serve it. Both list pages use `ui/ItemPhoto.tsx`.

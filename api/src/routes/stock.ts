@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { thumbnail, type Photos } from '../photos.js';
 import { STATUS_CODES } from 'node:http';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import type pg from 'pg';
@@ -9,6 +11,7 @@ interface StockItem {
   unit: string;
   reorderLevel: number | null;
   low: boolean;
+  photoId: string | null;
 }
 
 // An item at 0 is out of stock, which has its own mark, so it is not also Low. This is the only
@@ -18,7 +21,7 @@ const LOW =
 
 // pg returns numeric as a string; a numeric(12,3) cast to float8 comes back as a JS number.
 const COLUMNS = `id, name, quantity::float8 AS quantity, unit,
-  reorder_level::float8 AS "reorderLevel", (${LOW}) AS low`;
+  reorder_level::float8 AS "reorderLevel", (${LOW}) AS low, photo_id AS "photoId"`;
 
 // Far above any real stock room, and well inside numeric(12,3).
 const MAX_AMOUNT = 1_000_000;
@@ -50,10 +53,10 @@ function sendError(reply: FastifyReply, statusCode: number, message: string) {
 
 const TOO_PRECISE = 'Amounts can have at most 3 decimal places';
 
-export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
-  app,
-  { pool },
-) => {
+export const stockRoutes: FastifyPluginAsync<{
+  pool: pg.Pool;
+  photos?: Photos;
+}> = async (app, { pool, photos }) => {
   // Fastify's validator coerces types, which would turn {"quantity": null} into 0 and wipe the
   // stock, so amounts must arrive as JSON numbers.
   app.addHook('preValidation', async (request, reply) => {
@@ -86,12 +89,125 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
     return rows;
   });
 
+  const photo = { type: 'string', minLength: 1, maxLength: 700000 } as const;
+  async function store(encoded: string, reply: FastifyReply) {
+    if (!photos) {
+      sendError(reply, 503, 'Photos unavailable');
+      return null;
+    }
+    const data = await thumbnail(encoded);
+    if (!data) {
+      sendError(reply, 400, 'Choose a valid photo');
+      return null;
+    }
+    const id = randomUUID();
+    try {
+      await photos.put(id, data);
+    } catch {
+      sendError(reply, 503, 'Photos unavailable');
+      return null;
+    }
+    return id;
+  }
+  async function discard(id: string) {
+    try {
+      await photos?.remove(id);
+    } catch {
+      app.log.warn({ id }, 'Could not remove unused photo');
+    }
+  }
+  async function linkPhoto(id: string | null, sql: string, values: unknown[]) {
+    if (!id) return pool.query<StockItem & { previous?: string }>(sql, values);
+    // Before COMMIT a failed connection rolls back. After sending it we may no longer know the outcome.
+    let committing = false;
+    try {
+      const client = await pool.connect();
+      let failed = true;
+      try {
+        await client.query('BEGIN');
+        const result = await client.query<StockItem & { previous?: string }>(
+          sql,
+          values,
+        );
+        committing = true;
+        await client.query('COMMIT');
+        failed = false;
+        return result;
+      } finally {
+        client.release(failed);
+      }
+    } catch (err) {
+      if (!committing) await discard(id);
+      else app.log.warn({ id }, 'Check photo reference after uncertain commit');
+      throw err;
+    }
+  }
+  app.get<{ Params: { id: number }; Querystring: { v?: string } }>(
+    '/api/stock/:id/photo',
+    { schema: { params: idParams } },
+    async (request, reply) => {
+      if (!photos) return sendError(reply, 503, 'Photos unavailable');
+      let missing: string | undefined;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const { rows } = await pool.query(
+          'SELECT photo_id FROM stock_items WHERE id=$1',
+          [request.params.id],
+        );
+        const id = rows[0]?.photo_id;
+        if (!id || id === missing) break;
+        try {
+          const data = await photos.get(id);
+          const cache =
+            request.query.v === id
+              ? 'private, max-age=3600'
+              : 'private, no-store';
+          return reply
+            .type('image/jpeg')
+            .header('Cache-Control', cache)
+            .send(data);
+        } catch (err) {
+          if ((err as { code?: number }).code !== 404) throw err;
+          missing = id;
+        }
+      }
+      return sendError(reply, 404, 'No photo');
+    },
+  );
+  app.put<{ Params: { id: number }; Body: { photo: string } }>(
+    '/api/stock/:id/photo',
+    {
+      schema: {
+        params: idParams,
+        body: { type: 'object', required: ['photo'], properties: { photo } },
+      },
+    },
+    async (request, reply) => {
+      const id = await store(request.body.photo, reply);
+      if (!id) return reply;
+      // Lock before reading the old key so simultaneous replacements retire the right file.
+      const { rows } = await linkPhoto(
+        id,
+        `WITH old AS (SELECT id,photo_id FROM stock_items WHERE id=$1 FOR UPDATE),
+      changed AS (UPDATE stock_items SET photo_id=$2,updated_at=now() WHERE id IN (SELECT id FROM old) RETURNING ${COLUMNS})
+      SELECT changed.*,old.photo_id AS previous FROM changed JOIN old USING(id)`,
+        [request.params.id, id],
+      );
+      if (!rows.length) {
+        await discard(id);
+        return sendError(reply, 404, 'No such item');
+      }
+      const { previous, ...item } = rows[0];
+      if (previous) await discard(previous);
+      return item;
+    },
+  );
   app.post<{
     Body: {
       name: string;
       quantity: number;
       unit: string;
       reorderLevel?: number | null;
+      photo?: string;
     };
   }>(
     '/api/stock',
@@ -105,6 +221,7 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
             quantity,
             unit: text,
             reorderLevel,
+            photo,
           },
         },
       },
@@ -119,12 +236,18 @@ export const stockRoutes: FastifyPluginAsync<{ pool: pg.Pool }> = async (
       if (level !== null && !hasAtMostThreeDecimals(level)) {
         return sendError(reply, 400, TOO_PRECISE);
       }
+      const photoId =
+        request.body.photo === undefined
+          ? null
+          : await store(request.body.photo, reply);
+      if (request.body.photo !== undefined && !photoId) return reply;
       try {
-        const { rows } = await pool.query<StockItem>(
-          `INSERT INTO stock_items (name, quantity, unit, reorder_level)
-           VALUES ($1, $2, $3, $4)
+        const { rows } = await linkPhoto(
+          photoId,
+          `INSERT INTO stock_items (name, quantity, unit, reorder_level, photo_id)
+           VALUES ($1, $2, $3, $4, $5)
            RETURNING ${COLUMNS}`,
-          [name, request.body.quantity, unit, level],
+          [name, request.body.quantity, unit, level, photoId],
         );
         return reply.code(201).send(rows[0]);
       } catch (err) {

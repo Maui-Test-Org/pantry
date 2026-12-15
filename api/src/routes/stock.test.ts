@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import {
   afterAll,
   afterEach,
@@ -63,6 +64,7 @@ describe('POST /api/stock', () => {
       unit: 'kg',
       reorderLevel: null,
       low: false,
+      photoId: null,
     });
   });
 
@@ -126,6 +128,7 @@ describe('GET /api/stock', () => {
         unit: 'pieces',
         reorderLevel: null,
         low: false,
+        photoId: null,
       },
       {
         id: 2,
@@ -134,6 +137,7 @@ describe('GET /api/stock', () => {
         unit: 'bottles',
         reorderLevel: null,
         low: false,
+        photoId: null,
       },
       {
         id: 1,
@@ -142,6 +146,7 @@ describe('GET /api/stock', () => {
         unit: 'kg',
         reorderLevel: null,
         low: false,
+        photoId: null,
       },
     ]);
   });
@@ -165,6 +170,7 @@ describe('PATCH /api/stock/:id', () => {
       unit: 'kg',
       reorderLevel: null,
       low: false,
+      photoId: null,
     });
     expect(await quantityInDatabase(1)).toBe('25.500');
   });
@@ -215,6 +221,7 @@ describe('POST /api/stock/:id/use', () => {
       unit: 'kg',
       reorderLevel: null,
       low: false,
+      photoId: null,
     });
   });
 
@@ -460,6 +467,7 @@ describe('reorder level', () => {
       quantity: 2,
       reorderLevel: null,
       low: false,
+      photoId: null,
     });
   });
 
@@ -585,6 +593,7 @@ describe('GET /api/shopping-list', () => {
       unit: 'pieces',
       reorderLevel: null,
       low: false,
+      photoId: null,
     });
   });
 
@@ -600,4 +609,134 @@ describe('GET /api/shopping-list', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([]);
   });
+});
+
+describe('item photos', () => {
+  const files = new Map<string, Buffer>();
+  const item = { name: 'Flour', quantity: 0, unit: 'kg' };
+  beforeEach(async () => {
+    files.clear();
+    await app.close();
+    app = buildApp({
+      databaseUrl,
+      photos: {
+        async put(id, data) {
+          files.set(id, data);
+        },
+        async get(id) {
+          if (!files.has(id))
+            throw Object.assign(new Error('missing'), { code: 404 });
+          return files.get(id)!;
+        },
+        async remove(id) {
+          files.delete(id);
+        },
+      },
+    });
+  });
+  async function photo(background: string) {
+    return (
+      await sharp({
+        create: { width: 400, height: 300, channels: 3, background },
+      })
+        .jpeg()
+        .toBuffer()
+    ).toString('base64');
+  }
+  it('returns 503 without adding an item if storage rejects a valid image', async () => {
+    const encoded = await photo('red');
+    const write = vi.spyOn(files, 'set').mockImplementationOnce(() => {
+      throw new Error('Storage failed');
+    });
+    try {
+      const result = await addItem({ ...item, photo: encoded });
+      expect(write).toHaveBeenCalledOnce();
+      expect(result.statusCode).toBe(503);
+      expect(result.json().message).toBe('Photos unavailable');
+      expect((await app.inject('/api/stock')).json()).toEqual([]);
+    } finally {
+      write.mockRestore();
+    }
+  });
+  it('resizes, serves and replaces the same item photo across both lists', async () => {
+    const added = await addItem({ ...item, photo: await photo('red') });
+    expect(added.statusCode).toBe(201);
+    const url = '/api/stock/1/photo';
+    const first = await app.inject(url);
+    expect(first.headers['content-type']).toBe('image/jpeg');
+    expect((await sharp(first.rawPayload).metadata()).width).toBe(256);
+    const changed = await app.inject({
+      method: 'PUT',
+      url,
+      body: { photo: await photo('blue') },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.json().photoId).not.toBe(added.json().photoId);
+    expect(files.size).toBe(1);
+    const second = await app.inject(url);
+    expect(second.statusCode).toBe(200);
+    expect(second.headers['content-type']).toBe('image/jpeg');
+    expect(
+      (await sharp(second.rawPayload).raw().toBuffer())[2],
+    ).toBeGreaterThan(245);
+    expect(
+      (await app.inject(`${url}?v=${changed.json().photoId}`)).headers[
+        'cache-control'
+      ],
+    ).toContain('max-age');
+    for (const path of ['/api/stock', '/api/shopping-list'])
+      expect((await app.inject(path)).json()).toEqual([changed.json()]);
+  });
+  it('rejects invalid photos and cleans up duplicate item uploads', async () => {
+    expect((await addItem({ ...item, photo: 'bad' })).statusCode).toBe(400);
+    expect((await addItem(item)).statusCode).toBe(201);
+    expect(
+      (await addItem({ ...item, photo: await photo('red') })).statusCode,
+    ).toBe(409);
+    expect(files.size).toBe(0);
+    expect((await app.inject('/api/stock/1/photo')).statusCode).toBe(404);
+  });
+
+  it('handles missing objects, missing items and invalid replacements', async () => {
+    const url = '/api/stock/1/photo';
+    const body = { photo: await photo('red') };
+    expect((await app.inject({ method: 'PUT', url, body })).statusCode).toBe(
+      404,
+    );
+    expect(files.size).toBe(0);
+    await addItem({ ...item, ...body });
+    files.clear();
+    expect((await app.inject(url)).statusCode).toBe(404);
+    for (const value of ['bad', 'a'.repeat(700001)])
+      expect(
+        (await app.inject({ method: 'PUT', url, body: { photo: value } }))
+          .statusCode,
+      ).toBe(400);
+  });
+  it('does not leave uploads after rejected database writes', async () => {
+    const body = { photo: await photo('red') };
+    await addItem(item);
+    await pool.query(
+      'ALTER TABLE stock_items ADD CONSTRAINT test_no_photo CHECK (photo_id IS NULL)',
+    );
+    try {
+      expect(
+        (await addItem({ ...item, name: 'Oil', ...body })).statusCode,
+      ).toBe(500);
+      expect(
+        (await app.inject({ method: 'PUT', url: '/api/stock/1/photo', body }))
+          .statusCode,
+      ).toBe(500);
+      expect(files.size).toBe(0);
+    } finally {
+      await pool.query('ALTER TABLE stock_items DROP CONSTRAINT test_no_photo');
+    }
+  });
+});
+it('reports unavailable storage without saving a partial item', async () => {
+  expect(
+    (await addItem({ name: 'Oil', quantity: 0, unit: 'L', photo: 'abc' }))
+      .statusCode,
+  ).toBe(503);
+  expect((await app.inject('/api/stock')).json()).toEqual([]);
 });

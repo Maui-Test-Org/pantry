@@ -1,3 +1,4 @@
+import { ItemPhoto, PhotoPicker, encodePhoto } from './ui/ItemPhoto';
 import {
   useCallback,
   useEffect,
@@ -21,6 +22,7 @@ export interface StockItem {
   // Low comes from the API (one rule, in stock.ts), so the web never works it out again.
   reorderLevel: number | null;
   low: boolean;
+  photoId?: string | null;
 }
 
 const UNIT_SUGGESTIONS = ['kg', 'g', 'L', 'ml', 'bottles', 'pieces', 'packs'];
@@ -77,6 +79,10 @@ async function send(
   if (!response.ok) {
     // Only a 4xx carries the API's own message for people; anything else may be a raw
     // server error, such as a database address.
+    if (response.status === 503 && data?.message === 'Photos unavailable')
+      throw new Error(
+        'Photo storage unavailable. Try again or continue without a photo.',
+      );
     const clientError = response.status >= 400 && response.status < 500;
     throw new Error(
       clientError && typeof data?.message === 'string' && data.message
@@ -239,11 +245,12 @@ export function StockPage() {
           key={updating.id}
           item={updating}
           onClose={() => setUpdatingId(null)}
-          onChanged={(changed, message) => {
+          onChanged={(changed, message, keepOpen) => {
             replaceItem(changed);
-            setUpdatingId((current) =>
-              current === changed.id ? null : current,
-            );
+            if (!keepOpen)
+              setUpdatingId((current) =>
+                current === changed.id ? null : current,
+              );
             notify(message);
           }}
         />
@@ -285,6 +292,7 @@ function StockRow({ item, onOpen }: { item: StockItem; onOpen: () => void }) {
       onClick={onOpen}
     >
       <span className="stock-row-name">
+        <ItemPhoto item={item} />
         {item.name}
         {empty && <span className="badge badge-danger">Out of stock</span>}
         {item.low && <span className="badge badge-low">Low</span>}
@@ -309,8 +317,9 @@ function UpdateSheet({
 }: {
   item: StockItem;
   onClose: () => void;
-  onChanged: (item: StockItem, message: string) => void;
+  onChanged: (item: StockItem, message: string, keepOpen: boolean) => void;
 }) {
+  const [photoError, setPhotoError] = useState('');
   const [mode, setMode] = useState<Mode>(item.quantity > 0 ? 'use' : 'set');
   const [amount, setAmount] = useState('');
   // Errors wait until the box is left or Enter is pressed, so typing "0.5" never flashes one.
@@ -344,14 +353,16 @@ function UpdateSheet({
   async function save(
     request: () => Promise<StockItem>,
     message: string,
+    action: 'stock' | 'photo' = 'stock',
   ): Promise<void> {
     inFlight.current = true;
     setSaving(true);
-    setError('');
+    const report = action === 'photo' ? setPhotoError : setError;
+    report('');
     try {
-      onChanged(await request(), message);
+      onChanged(await request(), message, action === 'photo');
     } catch (err) {
-      setError((err as Error).message);
+      report((err as Error).message);
     } finally {
       inFlight.current = false;
       setSaving(false);
@@ -419,6 +430,27 @@ function UpdateSheet({
       returnFocus={() => document.getElementById(rowId(item.id))}
     >
       <form className="sheet-form" onSubmit={submit} noValidate>
+        <ItemPhoto item={item} />
+        <PhotoPicker
+          disabled={saving}
+          label={item.photoId ? 'Replace photo' : 'Add photo'}
+          onPick={(file) => {
+            if (!inFlight.current)
+              void save(
+                async () =>
+                  send(`/api/stock/${item.id}/photo`, 'PUT', {
+                    photo: await encodePhoto(file),
+                  }),
+                `Photo saved for ${item.name}`,
+                'photo',
+              );
+          }}
+        />
+        {photoError && (
+          <p className="alert alert-danger" role="alert">
+            {photoError}
+          </p>
+        )}
         <fieldset className="segmented segmented-3" disabled={saving}>
           <legend className="visually-hidden">What to record</legend>
           {(
@@ -557,6 +589,7 @@ function AddItemSheet({
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [unit, setUnit] = useState('');
+  const [photo, setPhoto] = useState<File>();
   const [reorder, setReorder] = useState('');
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<AddErrors>({});
@@ -610,6 +643,7 @@ function AddItemSheet({
       added = await send('/api/stock', 'POST', {
         name,
         quantity: quantity.value,
+        photo: photo ? await encodePhoto(photo) : undefined,
         unit,
         reorderLevel: 'value' in level ? level.value : null,
       });
@@ -686,6 +720,26 @@ function AddItemSheet({
           autoComplete="off"
           error={errors.reorder}
         />
+        <PhotoPicker
+          disabled={saving}
+          label={photo ? 'Photo selected · Change' : 'Add photo (optional)'}
+          onPick={(file) => {
+            setPhoto(file);
+            setError('');
+          }}
+        />
+        {photo && (
+          <Button
+            variant="ghost"
+            disabled={saving}
+            onClick={() => {
+              setPhoto(undefined);
+              setError('');
+            }}
+          >
+            Remove selected photo
+          </Button>
+        )}
         {error && (
           <p className="alert alert-danger" role="alert">
             {error}

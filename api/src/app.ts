@@ -1,3 +1,4 @@
+import type { Photos } from './photos.js';
 import Fastify, { type FastifyInstance } from 'fastify';
 import pg from 'pg';
 import { stockRoutes } from './routes/stock.js';
@@ -5,11 +6,13 @@ import { stockRoutes } from './routes/stock.js';
 export interface AppOptions {
   databaseUrl: string;
   logger?: boolean;
+  photos?: Photos;
 }
 
 export function buildApp({
   databaseUrl,
   logger = false,
+  photos,
 }: AppOptions): FastifyInstance {
   const app = Fastify({ logger });
 
@@ -37,7 +40,7 @@ export function buildApp({
     }
   });
 
-  app.register(stockRoutes, { pool });
+  app.register(stockRoutes, { pool, photos });
 
   return app;
 }

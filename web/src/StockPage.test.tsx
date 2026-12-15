@@ -127,6 +127,7 @@ function fillAddSheet(name: string, amount: string, unit: string) {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -1036,4 +1037,120 @@ describe('reorder levels', () => {
       within(dialog).queryByRole('button', { name: 'Remove reorder level' }),
     ).toBeNull();
   });
+});
+
+it('only shows a thumbnail for stock with a photo and offers replacement', async () => {
+  mockApi({ 'GET /api/stock': [[[{ ...flour, photoId: 'abc' }, oil]]] });
+  renderPage();
+  fireEvent.click(await screen.findByText('Flour'));
+  expect(rowOf('Flour').querySelector('.item-photo')).toBeTruthy();
+  expect(rowOf('Olive oil').querySelector('.item-photo')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Replace photo' })).toBeTruthy();
+});
+
+function pickPhoto(label = 'Item photo') {
+  fireEvent.change(within(sheet()).getByLabelText(label), {
+    target: { files: [new File(['test'], 'rice.jpg', { type: 'image/jpeg' })] },
+  });
+}
+function mockPhoto() {
+  vi.stubGlobal('URL', {
+    createObjectURL: () => 'blob:photo',
+    revokeObjectURL: vi.fn(),
+  });
+  vi.stubGlobal(
+    'Image',
+    class {
+      naturalHeight = 400;
+      naturalWidth = 600;
+      async decode() {}
+    },
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: vi.fn(),
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+    'data:image/jpeg;base64,abc',
+  );
+}
+it('keeps a typed amount after taking a photo', async () => {
+  mockPhoto();
+  const api = mockApi({
+    'GET /api/stock': [[[flour]]],
+    'PUT /api/stock/1/photo': [[{ ...flour, photoId: 'new' }]],
+  });
+  renderPage();
+  await screen.findByText('Flour');
+  openItem('Flour');
+  typeAmount('1');
+  pickPhoto('Camera');
+  await waitFor(() =>
+    expect(document.querySelector('.item-photo')).toBeTruthy(),
+  );
+  expect(amountBox().value).toBe('1');
+  expect(sentBody(api, 'PUT /api/stock/1/photo')).toEqual({ photo: 'abc' });
+});
+it('can drop an optional photo after storage failure without retyping the item', async () => {
+  mockPhoto();
+  const api = mockApi({
+    'GET /api/stock': [[[flour]], [[flour, oil]]],
+    'POST /api/stock': [
+      [{}, 503],
+      [oil, 201],
+    ],
+  });
+  renderPage();
+  await screen.findByText('Flour');
+  openAddSheet();
+  pickPhoto();
+  fillAddSheet(oil.name, '3', oil.unit);
+  expect((await screen.findByRole('alert')).textContent).not.toContain(
+    'Photo storage',
+  );
+  expect(sentBody(api, 'POST /api/stock').photo).toBe('abc');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Remove selected photo' }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await screen.findByText(oil.name);
+  expect(
+    JSON.parse(callsTo(api, 'POST /api/stock')[1][1]!.body as string),
+  ).toEqual({
+    name: oil.name,
+    quantity: 3,
+    unit: oil.unit,
+    reorderLevel: null,
+  });
+});
+it('shows failed photo uploads separately from amount validation', async () => {
+  mockPhoto();
+  mockApi({
+    'GET /api/stock': [[[flour]]],
+    'PUT /api/stock/1/photo': [[{ message: 'Photos unavailable' }, 503]],
+  });
+  renderPage();
+  await screen.findByText('Flour');
+  openItem('Flour');
+  typeAmount('1');
+  pickPhoto();
+  await within(sheet()).findByRole('alert');
+  expect(amountBox().getAttribute('aria-invalid')).not.toBe('true');
+  typeAmount('2');
+  expect(within(sheet()).getByRole('alert').textContent).toContain(
+    'Photo storage',
+  );
+});
+it('shows the saved photo in the open item even without an amount edit', async () => {
+  mockPhoto();
+  mockApi({
+    'GET /api/stock': [[[flour]]],
+    'PUT /api/stock/1/photo': [[{ ...flour, photoId: 'new' }]],
+  });
+  renderPage();
+  await screen.findByText('Flour');
+  openItem('Flour');
+  pickPhoto();
+  await waitFor(() =>
+    expect(sheet().querySelector('.item-photo')).toBeTruthy(),
+  );
 });

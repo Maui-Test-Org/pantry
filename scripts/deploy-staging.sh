@@ -28,6 +28,20 @@ TAG="$(git rev-parse --short HEAD)"
 API_IMAGE="${IMAGE_BASE}/pantry-api:${TAG}"
 WEB_IMAGE="${IMAGE_BASE}/pantry-web:${TAG}"
 
+PHOTO_BUCKET="${PROJECT}-pantry-photos"
+PROJECT_NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
+gcloud storage buckets describe "gs://${PHOTO_BUCKET}" --raw --format=json | python3 -c '
+import json, sys
+bucket = json.load(sys.stdin)
+iam = bucket.get("iamConfiguration", {})
+if (str(bucket.get("projectNumber")) != sys.argv[1] or
+    iam.get("publicAccessPrevention") != "enforced" or
+    not iam.get("uniformBucketLevelAccess", {}).get("enabled")):
+    sys.exit("Check the photo bucket project and privacy settings in README.md before deploying.")
+' "$PROJECT_NUMBER"
+gcloud storage buckets get-iam-policy "gs://${PHOTO_BUCKET}" --format=json |
+  python3 scripts/check_photo_policy.py "$PROJECT" "$RUN_SERVICE_ACCOUNT"
+
 echo "==> Building the API image ${API_IMAGE}"
 gcloud builds submit --project "$PROJECT" --config deploy/cloudbuild.yaml \
   --substitutions "_DOCKERFILE=api/Dockerfile,_IMAGE=${API_IMAGE}" .
@@ -41,7 +55,7 @@ gcloud run deploy pantry-api --project "$PROJECT" --region "$REGION" \
   --image "$API_IMAGE" \
   --service-account "$RUN_SERVICE_ACCOUNT" \
   --add-cloudsql-instances "$CONNECTION_NAME" \
-  --set-env-vars "DATABASE_URL=postgres://${DB_USER}@/${DB_NAME}?host=/cloudsql/${CONNECTION_NAME}" \
+  --set-env-vars "PHOTO_BUCKET=${PHOTO_BUCKET},DATABASE_URL=postgres://${DB_USER}@/${DB_NAME}?host=/cloudsql/${CONNECTION_NAME}" \
   --set-secrets "PGPASSWORD=${DB_PASSWORD_SECRET}:latest" \
   --allow-unauthenticated \
   --min-instances 0 \
