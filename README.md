@@ -249,9 +249,12 @@ A person does each one; never paste a password into a chat, a file or the reposi
    with only those two permissions. On the project, grant it to the deployer with the condition
    `resource.name == "projects/_/buckets/maui-test-517710-pantry-photos"` (substitute your bucket
    name if different). This grants no access to photo contents.
-   Alternatively, grant those same two permissions directly on this bucket using the project
-   role ID `pantryBucketMeta` for a service account or federated principal. The deployer must
-   be able to read the role definition (`iam.roles.get`). No other direct roles are accepted.
+   For a personal Cloud Shell login, use the project grant above. For automated deployments,
+   an administrator can instead grant those same two permissions directly on this bucket to a
+   service account or individual federated principal. This option requires the exact project role
+   ID `pantryBucketMeta`. Have the administrator grant the deployer `iam.roles.get` separately
+   on the project so it can check the role. Only trusted administrators should edit that role:
+   the script checks its permissions at deployment, not continuously. No other direct roles are accepted.
    The deploy script checks the bucket before building and stops if it cannot confirm these
    settings. It supplies `PHOTO_BUCKET` to the API automatically.
 

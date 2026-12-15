@@ -25,7 +25,10 @@ class PolicyTest(unittest.TestCase):
 
     def test_unexpected_grants(self, cloud):
         for bindings in ([], [META], [RUNTIME, RUNTIME], [RUNTIME, META, META],
-                         [RUNTIME, dict(META, members=['allUsers'])],
+                         [RUNTIME, dict(META, condition={'expression': 'true'})],
+                         [RUNTIME, dict(META, members=[])],
+                         *([RUNTIME, dict(META, members=[member])] for member in
+                           ('allUsers', 'user:a', 'group:b', 'principalSet://iam.googleapis.com/example')),
                          [RUNTIME, dict(META, role='roles/storage.objectViewer')],
                          [dict(RUNTIME, members=['serviceAccount:api', 'serviceAccount:other'])]):
             with self.subTest(bindings=bindings), self.assertRaises(SystemExit):
@@ -36,8 +39,12 @@ class PolicyTest(unittest.TestCase):
         cloud.return_value = json.dumps({'name': META['role'], 'includedPermissions': PERMISSIONS + ['storage.objects.get']})
         with self.assertRaises(SystemExit):
             check({'bindings': [RUNTIME, META]}, 'test', 'api')
+        for flag in ({'deleted': True}, {'stage': 'DISABLED'}):
+            cloud.return_value = json.dumps(dict(name=META['role'], includedPermissions=PERMISSIONS, **flag))
+            with self.assertRaises(SystemExit):
+                check({'bindings': [RUNTIME, META]}, 'test', 'api')
         cloud.side_effect = subprocess.CalledProcessError(1, 'gcloud')
-        with self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaisesRegex(SystemExit, 'iam.roles.get'):
             check({'bindings': [RUNTIME, META]}, 'test', 'api')
 
 

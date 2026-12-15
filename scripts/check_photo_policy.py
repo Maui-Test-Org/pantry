@@ -18,9 +18,14 @@ def check(policy, project, runtime):
             not all(m.startswith(('principal://iam.googleapis.com/', 'serviceAccount:'))
                     for m in bindings[0]['members'])):
         sys.exit('Unexpected photo bucket grant. See README.md.')
-    definition = json.loads(subprocess.check_output([
-        'gcloud', 'iam', 'roles', 'describe', 'pantryBucketMeta', '--project', project, '--format=json'
-    ]))
+    try:
+        definition = json.loads(subprocess.check_output([
+            'gcloud', 'iam', 'roles', 'describe', 'pantryBucketMeta', '--project', project, '--format=json'
+        ]))
+    except (subprocess.CalledProcessError, ValueError):
+        sys.exit('Cannot verify pantryBucketMeta. Check iam.roles.get with your administrator. See README.md.')
+    if definition.get('deleted') or definition.get('stage') == 'DISABLED':
+        sys.exit('The pantryBucketMeta role is not active. See README.md.')
     if (definition.get('name') != role or set(definition.get('includedPermissions', [])) !=
             {'storage.buckets.get', 'storage.buckets.getIamPolicy'}):
         sys.exit('The pantryBucketMeta role must read bucket settings only. See README.md.')
