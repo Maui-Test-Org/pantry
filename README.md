@@ -243,12 +243,15 @@ A person does each one; never paste a password into a chat, a file or the reposi
 6. Before deploying this version, create `<project-id>-pantry-photos` in Cloud Storage in the
    same region as Pantry. Turn on **Public access prevention** and **Uniform access**. Grant
    **Storage Object User** on this bucket to the API account from step 1. Remove the bucket’s
-   default legacy grants so this is its only direct grant. Review inherited project access separately.
+   default legacy grants so this is its only direct grant for photo contents. Review inherited project access separately.
 7. At project level, have an administrator grant the deployer `storage.buckets.get` and
    `storage.buckets.getIamPolicy`. Create a custom role named **Pantry bucket settings reader**
    with only those two permissions. On the project, grant it to the deployer with the condition
    `resource.name == "projects/_/buckets/maui-test-517710-pantry-photos"` (substitute your bucket
    name if different). This grants no access to photo contents.
+   Alternatively, grant those same two permissions directly on this bucket using the project
+   role ID `pantryBucketMeta` for a service account or federated principal. The deployer must
+   be able to read the role definition (`iam.roles.get`). No other direct roles are accepted.
    The deploy script checks the bucket before building and stops if it cannot confirm these
    settings. It supplies `PHOTO_BUCKET` to the API automatically.
 

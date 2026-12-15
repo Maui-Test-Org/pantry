@@ -48,6 +48,7 @@ web/Dockerfile            The web app image for Cloud Run: the Vite build served
 web/nginx/                nginx template for the web image: /api goes to API_URL, other paths to index.html
 deploy/cloudbuild.yaml    Cloud Build config that builds one of the two images above
 scripts/deploy-staging.sh Builds both images and deploys them to the staging Cloud Run services
+scripts/check_photo_policy.py Verifies runtime access and the optional metadata-only role before builds
 scripts/rotate_staging.py Rotates the staging database password in Cloud Shell (see README)
 .env.example              Every environment variable, with local values
 CLAUDE.md                 Points Claude Code at this file
@@ -57,20 +58,21 @@ CLAUDE.md                 Points Claude Code at this file
 
 Run from the repository root.
 
-| Command                                        | What it does                                                 |
-| ---------------------------------------------- | ------------------------------------------------------------ |
-| `docker compose up --build`                    | Runs everything: web on :5173, API on :3000, db on :5432     |
-| `docker compose up -d db`                      | Starts only Postgres, for the Node commands below            |
-| `docker compose down` / `down -v`              | Stops everything / also deletes the database volume          |
-| `docker compose run --build --rm api npm test` | Runs all the tests inside Docker (starts the db if needed)   |
-| `python3 -B scripts/test_rotate_staging.py`    | Tests staging rotation offline with Python 3                 |
-| `npm ci`                                       | Installs dependencies exactly as in `package-lock.json`      |
-| `npm run dev`                                  | API (`tsx watch`) and web (Vite) together, reloading on save |
-| `npm test`                                     | All tests in both packages                                   |
-| `npm run typecheck`                            | `tsc --noEmit` in both packages                              |
-| `npm run build`                                | API to `api/dist` with `tsc`, web to `web/dist` with Vite    |
-| `npm run format` / `npm run format:check`      | Formats with Prettier / checks formatting, as CI does        |
-| `npm run <script> -w api` (or `-w web`)        | Runs one package's script                                    |
+| Command                                         | What it does                                                 |
+| ----------------------------------------------- | ------------------------------------------------------------ |
+| `docker compose up --build`                     | Runs everything: web on :5173, API on :3000, db on :5432     |
+| `docker compose up -d db`                       | Starts only Postgres, for the Node commands below            |
+| `docker compose down` / `down -v`               | Stops everything / also deletes the database volume          |
+| `docker compose run --build --rm api npm test`  | Runs all the tests inside Docker (starts the db if needed)   |
+| `python3 -B scripts/test_check_photo_policy.py` | Tests the photo bucket policy offline                        |
+| `python3 -B scripts/test_rotate_staging.py`     | Tests staging rotation offline with Python 3                 |
+| `npm ci`                                        | Installs dependencies exactly as in `package-lock.json`      |
+| `npm run dev`                                   | API (`tsx watch`) and web (Vite) together, reloading on save |
+| `npm test`                                      | All tests in both packages                                   |
+| `npm run typecheck`                             | `tsc --noEmit` in both packages                              |
+| `npm run build`                                 | API to `api/dist` with `tsc`, web to `web/dist` with Vite    |
+| `npm run format` / `npm run format:check`       | Formats with Prettier / checks formatting, as CI does        |
+| `npm run <script> -w api` (or `-w web`)         | Runs one package's script                                    |
 
 `npm run dev` needs Postgres (`docker compose up -d db`) and a `.env` file: `cp .env.example .env`.
 The API and the Vite dev server both read the root `.env`; a variable set in the environment wins.

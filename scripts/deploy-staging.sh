@@ -39,12 +39,8 @@ if (str(bucket.get("projectNumber")) != sys.argv[1] or
     not iam.get("uniformBucketLevelAccess", {}).get("enabled")):
     sys.exit("Check the photo bucket project and privacy settings in README.md before deploying.")
 ' "$PROJECT_NUMBER"
-gcloud storage buckets get-iam-policy "gs://${PHOTO_BUCKET}" --format=json | python3 -c '
-import json, sys
-bindings = json.load(sys.stdin).get("bindings", [])
-if bindings != [{"role": "roles/storage.objectUser", "members": ["serviceAccount:" + sys.argv[1]]}]:
-    sys.exit("Grant only the API runtime Storage Object User on the photo bucket. See README.md.")
-' "$RUN_SERVICE_ACCOUNT"
+gcloud storage buckets get-iam-policy "gs://${PHOTO_BUCKET}" --format=json |
+  python3 scripts/check_photo_policy.py "$PROJECT" "$RUN_SERVICE_ACCOUNT"
 
 echo "==> Building the API image ${API_IMAGE}"
 gcloud builds submit --project "$PROJECT" --config deploy/cloudbuild.yaml \
